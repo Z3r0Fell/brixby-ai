@@ -1,4 +1,4 @@
-# BRIXBY v3 — Local Home Network AI (JARVIS-Inspired)
+# BRIXBY v3 — Local Home Network AI 
 
 A fully working, local-first home automation AI built with FastAPI + Ollama.
 
