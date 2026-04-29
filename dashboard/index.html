@@ -1,0 +1,2432 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BRIXBY • Home AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        .nav-link { transition: all 0.2s ease; }
+        .nav-link:hover { background-color: #1f2937; }
+        .nav-link.active { background-color: #374151; border-left: 4px solid #3b82f6; }
+        .toast { animation: slideIn 0.3s ease forwards; }
+        @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .page { display: none !important; }
+        .page.active { display: block !important; }
+        #chat-page.active { display: flex !important; flex-direction: column; height: 100%; }
+        .cap-grid { display: grid; grid-template-columns: 1fr repeat(3, minmax(100px, 1fr)); gap: 6px 16px; align-items: center; }
+        .cap-grid .row-label { color: #a1a1aa; font-size: 0.85rem; }
+        .cap-grid .col-head { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #71717a; text-align: center; }
+        .cap-grid input[type=checkbox] { width: 16px; height: 16px; accent-color: #3b82f6; display: block; margin: 0 auto; }
+        .cap-grid input[disabled] { opacity: 0.4; cursor: not-allowed; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .token-box { word-break: break-all; background: #0a0a0a; border: 1px solid #27272a; padding: 8px 10px; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen">
+
+<!-- SETUP MODAL (first run — admin + mod tokens) -->
+<div id="setup-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4 overflow-auto">
+    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 max-w-xl w-full my-8">
+        <div class="flex items-center gap-3 mb-6">
+            <div class="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center"><i class="fas fa-brain text-2xl"></i></div>
+            <div>
+                <h2 class="text-2xl font-bold">Welcome to BRIXBY</h2>
+                <p class="text-sm text-zinc-500">First-time setup — set your two tokens</p>
+            </div>
+        </div>
+        <p class="text-sm text-zinc-400 mb-6">Admin can do everything. Mod can view, scan, block/allow, and control smart-home entities — but not change settings. Keep both tokens somewhere safe; there is no recovery.</p>
+
+        <label class="block text-sm text-zinc-400 mb-2">Admin token (min 8 chars)</label>
+        <div class="flex gap-2 mb-3">
+            <input id="setup-token" type="password" placeholder="Admin token" class="flex-1 bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500" data-testid="setup-token-input">
+            <button onclick="suggestToken('setup-token')" title="Generate a strong token" class="bg-zinc-800 hover:bg-zinc-700 px-4 rounded-2xl text-sm" data-testid="setup-gen-admin"><i class="fas fa-dice"></i></button>
+        </div>
+        <input id="setup-token-confirm" type="password" placeholder="Confirm admin token" class="w-full mb-5 bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500" data-testid="setup-token-confirm-input">
+
+        <label class="block text-sm text-zinc-400 mb-2">Mod token (optional — auto-generated if blank)</label>
+        <div class="flex gap-2 mb-6">
+            <input id="setup-mod-token" type="text" placeholder="Leave empty to auto-generate" class="flex-1 bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500 mono" data-testid="setup-mod-input">
+            <button onclick="suggestToken('setup-mod-token')" title="Generate a strong token" class="bg-zinc-800 hover:bg-zinc-700 px-4 rounded-2xl text-sm" data-testid="setup-gen-mod"><i class="fas fa-dice"></i></button>
+        </div>
+
+        <button onclick="doSetup()" class="w-full bg-blue-600 hover:bg-blue-700 py-4 rounded-3xl font-medium" data-testid="setup-submit-btn">Initialize BRIXBY</button>
+    </div>
+</div>
+
+<!-- LOGIN MODAL -->
+<div id="login-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 max-w-md w-full">
+        <div class="flex items-center gap-3 mb-6">
+            <div class="w-12 h-12 bg-blue-600 rounded-2xl flex items-center justify-center"><i class="fas fa-brain text-2xl"></i></div>
+            <div>
+                <h2 class="text-2xl font-bold">Sign in</h2>
+                <p class="text-sm text-zinc-500">Admin or Moderator token</p>
+            </div>
+        </div>
+        <input id="login-token" type="password" placeholder="Token" class="w-full mb-6 bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500" onkeypress="if(event.key==='Enter') doLogin()" data-testid="login-token-input">
+        <button onclick="doLogin()" class="w-full bg-blue-600 hover:bg-blue-700 py-4 rounded-3xl font-medium" data-testid="login-submit-btn">Sign In</button>
+        <p class="text-xs text-zinc-500 mt-4 text-center">Limited profile has no login — it's used by Alexa/automations only.</p>
+    </div>
+</div>
+
+<!-- SECRET REVEAL MODAL (shown once after setup / rotation) -->
+<div id="secrets-modal" class="hidden fixed inset-0 bg-black/90 z-50 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-emerald-700 rounded-3xl p-8 max-w-xl w-full">
+        <h2 class="text-2xl font-bold mb-2 text-emerald-400"><i class="fas fa-key mr-2"></i>Save these tokens</h2>
+        <p class="text-sm text-zinc-400 mb-6">Shown only once. Copy them now — there's no recovery.</p>
+        <div id="secrets-body" class="space-y-3 mb-6"></div>
+        <button onclick="document.getElementById('secrets-modal').classList.add('hidden')" class="w-full bg-emerald-600 hover:bg-emerald-700 py-3 rounded-2xl font-medium" data-testid="secrets-ack-btn">I've saved them</button>
+    </div>
+</div>
+
+<!-- Shutdown confirmation modal -->
+<div id="shutdown-modal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+    <div class="bg-zinc-900 border border-red-800 rounded-3xl p-8 max-w-sm w-full shadow-2xl">
+        <h2 class="text-xl font-bold mb-1 text-red-400"><i class="fas fa-power-off mr-2"></i>Stop Services</h2>
+        <p class="text-sm text-zinc-400 mb-5">Choose which services to stop. Unchecked services keep running.</p>
+        <div class="space-y-3 mb-6">
+            <label class="flex items-center gap-3 cursor-pointer select-none">
+                <input id="sd-brixby" type="checkbox" checked class="w-4 h-4 accent-red-500">
+                <span class="font-medium">BRIXBY <span class="text-zinc-500 font-normal text-xs">(this app)</span></span>
+            </label>
+            <label class="flex items-center gap-3 cursor-pointer select-none">
+                <input id="sd-ollama" type="checkbox" class="w-4 h-4 accent-red-500">
+                <span class="font-medium">Ollama <span class="text-zinc-500 font-normal text-xs">(local AI model server)</span></span>
+            </label>
+            <label class="flex items-center gap-3 cursor-pointer select-none">
+                <input id="sd-ha" type="checkbox" class="w-4 h-4 accent-red-500">
+                <span class="font-medium">Home Assistant <span class="text-zinc-500 font-normal text-xs">(docker container)</span></span>
+            </label>
+        </div>
+        <div class="flex gap-3">
+            <button onclick="document.getElementById('shutdown-modal').classList.add('hidden')"
+                class="flex-1 bg-zinc-700 hover:bg-zinc-600 py-2.5 rounded-2xl text-sm font-medium">Cancel</button>
+            <button onclick="confirmShutdown()"
+                class="flex-1 bg-red-600 hover:bg-red-700 py-2.5 rounded-2xl text-sm font-medium">Stop Selected</button>
+        </div>
+    </div>
+</div>
+
+<!-- MAIN UI -->
+<div id="main-ui" class="hidden h-screen overflow-hidden">
+  <div class="flex h-full">
+
+    <!-- SIDEBAR -->
+    <div id="sidebar" class="w-72 bg-zinc-900 border-r border-zinc-800 flex flex-col flex-shrink-0">
+        <div class="p-6 border-b border-zinc-800">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-600 rounded-2xl flex items-center justify-center"><i class="fas fa-brain text-xl"></i></div>
+                <div>
+                    <h1 class="text-3xl font-bold tracking-tighter">BRIXBY</h1>
+                    <p class="text-xs text-zinc-500" id="sidebar-version">Local Home AI</p>
+                </div>
+            </div>
+            <div id="profile-badge" class="mt-4 text-xs text-zinc-500"></div>
+        </div>
+
+        <nav id="sidebar-nav" class="flex-1 p-4 space-y-1 overflow-y-auto">
+            <a href="#" data-page="dashboard" data-cap="view_devices" onclick="navigateTo('dashboard')" class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-dashboard"><i class="fas fa-home w-5"></i> Dashboard</a>
+            <a href="#" data-page="devices"   data-cap="view_devices" onclick="navigateTo('devices')"   class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-devices"><i class="fas fa-network-wired w-5"></i> Devices</a>
+            <a href="#" data-page="ha"        data-cap="view_ha" onclick="navigateTo('ha')"        class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-ha"><i class="fas fa-lightbulb w-5"></i> Home Assistant</a>
+            <a href="#" data-page="family"    data-cap="view_devices" onclick="navigateTo('family')"    class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-family"><i class="fas fa-heart w-5 text-rose-400"></i> Family</a>
+            <a href="#" data-page="cameras"   data-cap="view_devices" onclick="navigateTo('cameras')"   class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-cameras"><i class="fas fa-camera w-5 text-cyan-400"></i> Cameras</a>
+            <a href="#" data-page="chat"      data-cap="chat" onclick="navigateTo('chat')"      class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-chat"><i class="fas fa-comments w-5"></i> AI Chat</a>
+            <a href="#" data-page="tasks"     data-cap="chat" onclick="navigateTo('tasks')"     class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-tasks"><i class="fas fa-list-check w-5"></i> Tasks <span id="tasks-badge" class="hidden ml-auto bg-amber-500 text-black text-xs font-bold px-2 rounded-full">!</span></a>
+            <a href="#" data-page="voice"     data-cap="use_voice" onclick="navigateTo('voice')"     class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-voice"><i class="fas fa-microphone w-5"></i> Voice</a>
+            <a href="#" data-page="profiles"  data-cap="manage_profiles" onclick="navigateTo('profiles')"  class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-profiles"><i class="fas fa-users-gear w-5"></i> Profiles</a>
+            <a href="#" data-page="rules"     data-cap="manage_profiles" onclick="navigateTo('rules')"     class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-rules"><i class="fas fa-diagram-project w-5"></i> Rules</a>
+            <a href="#" data-page="settings"  data-cap="configure_integrations" onclick="navigateTo('settings')"  class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-settings"><i class="fas fa-cog w-5"></i> Settings</a>
+            <a href="#" data-page="logs"      data-cap="view_logs" onclick="navigateTo('logs')"      class="nav-link flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium" data-testid="nav-logs"><i class="fas fa-list-ul w-5"></i> Logs</a>
+        </nav>
+
+        <div class="p-4 border-t border-zinc-800 space-y-2">
+            <button onclick="doLogout()" class="w-full bg-zinc-800 hover:bg-zinc-700 py-3 rounded-2xl flex items-center justify-center gap-2 text-sm" data-testid="signout-btn">
+                <i class="fas fa-sign-out-alt"></i> Sign Out
+            </button>
+            <button id="shutdown-btn-el" onclick="shutdownAll()" class="w-full bg-red-600 hover:bg-red-700 py-3 rounded-2xl flex items-center justify-center gap-2 text-sm font-medium" data-testid="shutdown-btn" data-cap="shutdown_services">
+                <i class="fas fa-power-off"></i> Stop All Services
+            </button>
+        </div>
+    </div>
+
+    <!-- CONTENT -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+        <header class="bg-zinc-900 border-b border-zinc-800 px-8 py-5 flex items-center justify-between flex-shrink-0">
+            <h2 id="page-title" class="text-3xl font-semibold tracking-tight">Dashboard</h2>
+            <div id="header-right" class="text-sm text-zinc-400"></div>
+        </header>
+
+        <div id="content" class="flex-1 p-8 overflow-auto bg-zinc-950">
+
+            <!-- DASHBOARD -->
+            <div id="dashboard-page" class="page active">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6" id="status-cards"></div>
+                <div class="mt-10">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-xl font-semibold"><i class="fas fa-sparkles text-blue-400 mr-2"></i>AI Additions</h3>
+                        <span class="text-xs text-zinc-500">Added by BRIXBY via chat • <a href="#" onclick="navigateTo('chat')" class="text-blue-400 hover:text-blue-300">Ask the AI to add one</a></span>
+                    </div>
+                    <div id="dashboard-extensions" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+                </div>
+                <div class="mt-10">
+                    <h3 class="text-xl font-semibold mb-4">Status Notes</h3>
+                    <div id="recent-activity" class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-sm text-zinc-400">Loading...</div>
+                </div>
+            </div>
+
+            <!-- TASKS -->
+            <div id="tasks-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold">Agent Tasks</h3>
+                    <button onclick="loadTasks()" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-sm"><i class="fas fa-rotate"></i> Refresh</button>
+                </div>
+                <p class="text-sm text-zinc-400 mb-6">When you ask the AI to install something or run a shell command, it shows up here for approval. Escalates to Telegram automatically. Long TTL (24h) — you can be asleep when it asks.</p>
+                <div id="tasks-list" class="space-y-3"></div>
+
+                <!-- Task detail drawer -->
+                <div id="task-drawer" class="hidden fixed inset-0 bg-black/80 z-40 flex justify-end">
+                    <div class="bg-zinc-900 border-l border-zinc-800 w-full max-w-2xl h-full overflow-y-auto p-6">
+                        <div class="flex justify-between items-start mb-4">
+                            <div>
+                                <h3 class="text-xl font-semibold" id="drawer-title">Task</h3>
+                                <p class="text-xs text-zinc-500" id="drawer-id"></p>
+                            </div>
+                            <button onclick="closeTaskDrawer()" class="text-zinc-400 hover:text-white"><i class="fas fa-xmark text-xl"></i></button>
+                        </div>
+                        <div id="drawer-status" class="mb-4"></div>
+                        <div id="drawer-actions" class="mb-6 flex gap-2"></div>
+                        <h4 class="text-sm font-semibold text-zinc-400 mb-2">Log</h4>
+                        <pre id="drawer-log" class="bg-black text-xs text-zinc-300 mono p-4 rounded-2xl h-96 overflow-auto whitespace-pre-wrap"></pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DEVICES -->
+            <div id="devices-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold">Network Devices</h3>
+                    <div class="flex items-center gap-3">
+                        <select id="device-sort" onchange="sortDevices()" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-2 text-sm" title="Sort devices">
+                            <option value="name">Sort: Name</option>
+                            <option value="ip">Sort: IP</option>
+                            <option value="status">Sort: Status</option>
+                        </select>
+                        <input id="device-search" type="text" placeholder="Search…" oninput="sortDevices()" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-2 text-sm w-36 focus:outline-none focus:border-blue-500">
+                        <button onclick="triggerScan()" id="scan-btn" class="bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded-2xl text-sm font-medium flex items-center gap-2" data-testid="devices-scan-btn" data-cap="scan_network">
+                            <i class="fas fa-satellite-dish"></i> Scan Network
+                        </button>
+                    </div>
+                </div>
+                <div id="devices-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+
+            <!-- HA -->
+            <div id="ha-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold">Home Assistant Entities</h3>
+                    <div class="flex gap-2">
+                        <select id="ha-domain" onchange="loadHAEntities()" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-2 text-sm">
+                            <option value="">All domains</option>
+                            <option value="light">Lights</option>
+                            <option value="switch">Switches</option>
+                            <option value="sensor">Sensors</option>
+                            <option value="binary_sensor">Binary sensors</option>
+                            <option value="media_player">Media players</option>
+                            <option value="climate">Climate</option>
+                        </select>
+                        <button onclick="loadHAEntities()" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-sm"><i class="fas fa-rotate"></i></button>
+                    </div>
+                </div>
+                <div id="ha-entities-list" class="space-y-2"></div>
+            </div>
+
+            <!-- FAMILY -->
+            <div id="family-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold"><i class="fas fa-heart text-rose-400 mr-2"></i>Family</h3>
+                    <div class="flex gap-2">
+                        <button onclick="loadFamily()" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-sm"><i class="fas fa-rotate"></i> Refresh</button>
+                        <button onclick="openAddMember()" class="bg-rose-600 hover:bg-rose-700 px-5 py-2 rounded-2xl text-sm font-medium"><i class="fas fa-plus mr-1"></i> Add Member</button>
+                    </div>
+                </div>
+
+                <!-- Pending rule approvals -->
+                <div class="mb-6">
+                    <h4 class="text-base font-semibold text-violet-400 mb-3"><i class="fas fa-diagram-project mr-2"></i>Pending Rule Approvals</h4>
+                    <div id="pending-rule-approvals" class="space-y-2 text-zinc-500 text-sm">Loading…</div>
+                </div>
+
+                <!-- Pending device approvals -->
+                <div id="pending-devices-section" class="mb-8 hidden">
+                    <h4 class="text-lg font-semibold text-amber-400 mb-3"><i class="fas fa-triangle-exclamation mr-2"></i>Unknown Devices Pending Approval</h4>
+                    <div id="pending-devices-list" class="space-y-3"></div>
+                </div>
+
+                <!-- Family members -->
+                <div id="family-members-list" class="grid grid-cols-1 lg:grid-cols-2 gap-6"></div>
+
+                <!-- Add/Edit member modal -->
+                <div id="member-modal" class="hidden fixed inset-0 bg-black/80 z-40 flex items-center justify-center p-4 overflow-auto">
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 w-full max-w-2xl my-8">
+                        <div class="flex justify-between items-center mb-6">
+                            <h3 id="member-modal-title" class="text-xl font-semibold">Add Family Member</h3>
+                            <button onclick="closeMemberModal()" class="text-zinc-400 hover:text-white"><i class="fas fa-xmark text-xl"></i></button>
+                        </div>
+                        <input type="hidden" id="member-id">
+                        <div class="grid grid-cols-2 gap-4 mb-4">
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Name</label>
+                                <input id="member-name" type="text" placeholder="Sarah" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Relationship</label>
+                                <select id="member-rel" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                                    <option value="wife">Wife</option>
+                                    <option value="husband">Husband</option>
+                                    <option value="daughter">Daughter</option>
+                                    <option value="son">Son</option>
+                                    <option value="parent">Parent</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label class="block text-xs text-zinc-400 mb-1">Medical conditions (comma-separated)</label>
+                        <input id="member-conditions" type="text" placeholder="diabetes, heart condition" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <label class="block text-xs text-zinc-400 mb-1">Medications (comma-separated)</label>
+                        <input id="member-meds" type="text" placeholder="metformin 500mg, lisinopril" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <label class="block text-xs text-zinc-400 mb-1">Allergies (comma-separated)</label>
+                        <input id="member-allergies" type="text" placeholder="penicillin, shellfish" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <div class="grid grid-cols-2 gap-4 mb-3">
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Doctor name</label>
+                                <input id="member-doctor-name" type="text" placeholder="Dr. Smith" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Doctor phone</label>
+                                <input id="member-doctor-phone" type="text" placeholder="+1 555 123 4567" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                            </div>
+                        </div>
+                        <label class="block text-xs text-zinc-400 mb-1">Their devices — IPs or MACs (comma-separated)</label>
+                        <input id="member-devices" type="text" placeholder="192.168.1.50, aa:bb:cc:dd:ee:ff" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <label class="block text-xs text-zinc-400 mb-1">HA person entity (optional — <code>person.sarah</code>)</label>
+                        <input id="member-ha-person" type="text" placeholder="person.sarah" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <label class="block text-xs text-zinc-400 mb-1">HA presence entity (optional — binary_sensor)</label>
+                        <input id="member-ha-presence" type="text" placeholder="binary_sensor.sarah_home" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <label class="block text-xs text-zinc-400 mb-1">HA motion entities for fall detection (comma-separated)</label>
+                        <input id="member-ha-motion" type="text" placeholder="binary_sensor.bedroom_motion, binary_sensor.bathroom_motion" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                        <div class="grid grid-cols-2 gap-4 mb-6">
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Absence alert after (minutes)</label>
+                                <input id="member-absence-mins" type="number" value="120" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Check-in interval (hours)</label>
+                                <input id="member-checkin-hrs" type="number" value="4" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-rose-500">
+                            </div>
+                        </div>
+                        <button onclick="saveMember()" class="w-full bg-rose-600 hover:bg-rose-700 py-3 rounded-2xl font-medium">Save</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CHAT -->
+            <div id="chat-page" class="page flex flex-col h-full">
+                <div id="chat-messages" class="flex-1 overflow-auto space-y-6 mb-6 pr-2"></div>
+                <div class="flex gap-3">
+                    <button onclick="toggleMic()" id="mic-btn" title="Voice input" class="bg-zinc-800 hover:bg-zinc-700 w-14 rounded-3xl flex items-center justify-center text-lg">
+                        <i class="fas fa-microphone"></i>
+                    </button>
+                    <input id="chat-input" type="text" placeholder="Ask BRIXBY anything..." class="flex-1 bg-zinc-900 border border-zinc-700 rounded-3xl px-6 py-4 focus:outline-none focus:border-blue-500" onkeypress="if(event.key==='Enter') sendChat()" data-testid="chat-input">
+                    <button onclick="sendChat()" class="bg-blue-600 hover:bg-blue-700 px-10 rounded-3xl font-medium" data-testid="chat-send-btn">Send</button>
+                </div>
+            </div>
+
+            <!-- VOICE -->
+            <!-- CAMERAS -->
+            <div id="cameras-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold">Cameras</h3>
+                    <button onclick="openCameraModal()" class="bg-cyan-600 hover:bg-cyan-700 px-5 py-2.5 rounded-2xl text-sm font-medium"><i class="fas fa-plus mr-1"></i>Add Camera</button>
+                </div>
+
+                <!-- Camera grid -->
+                <div id="cameras-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-8"></div>
+
+                <!-- Detection feed -->
+                <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 mb-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h4 class="text-lg font-semibold"><i class="fas fa-eye text-cyan-400 mr-2"></i>Recent Detections</h4>
+                        <button onclick="loadDetections()" class="text-xs text-zinc-500 hover:text-zinc-300"><i class="fas fa-rotate mr-1"></i>Refresh</button>
+                    </div>
+                    <div id="detections-feed" class="space-y-2 max-h-72 overflow-y-auto"></div>
+                </div>
+
+                <!-- DeepCamera config -->
+                <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+                    <h4 class="text-lg font-semibold mb-1"><i class="fas fa-brain text-violet-400 mr-2"></i>DeepCamera AI Engine</h4>
+                    <p class="text-xs text-zinc-500 mb-5">Runs YOLO 2026 locally for real-time person detection and fall detection. Clone <code>https://github.com/Z3r0Fell/DeepCamera</code> then point to the folder below.</p>
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-xs text-zinc-400 mb-1">DeepCamera clone path</label>
+                            <input id="dc-skill-path" type="text" placeholder="/home/user/DeepCamera" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-violet-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-zinc-400 mb-1">Inference device</label>
+                            <select id="dc-device" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                                <option value="auto">auto (recommended)</option>
+                                <option value="cpu">CPU</option>
+                                <option value="cuda">NVIDIA CUDA</option>
+                                <option value="mps">Apple Silicon (MPS)</option>
+                                <option value="rocm">AMD ROCm</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-zinc-400 mb-1">Model size</label>
+                            <select id="dc-model-size" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                                <option value="nano">Nano — fastest, ~2ms</option>
+                                <option value="small">Small — balanced, ~5ms</option>
+                                <option value="medium">Medium — accurate, ~12ms</option>
+                                <option value="large">Large — best, ~25ms</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-zinc-400 mb-1">Scan interval (seconds)</label>
+                            <input id="dc-interval" type="number" value="5" min="1" max="60" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3 mb-5">
+                        <label class="flex items-center gap-2 text-sm cursor-pointer">
+                            <input id="dc-enabled" type="checkbox" class="w-4 h-4 accent-violet-500">
+                            <span>Enable DeepCamera detection</span>
+                        </label>
+                    </div>
+                    <div id="dc-status" class="text-xs text-zinc-500 mb-4"></div>
+                    <div class="flex gap-3">
+                        <button onclick="testDeepCamera()" class="bg-zinc-700 hover:bg-zinc-600 px-5 py-2.5 rounded-2xl text-sm font-medium"><i class="fas fa-flask mr-1"></i>Test Path</button>
+                        <button onclick="saveDeepCameraConfig()" class="bg-violet-600 hover:bg-violet-700 px-5 py-2.5 rounded-2xl text-sm font-medium"><i class="fas fa-save mr-1"></i>Save Config</button>
+                    </div>
+                </div>
+
+                <!-- Add/Edit camera modal -->
+                <div id="camera-modal" class="hidden fixed inset-0 bg-black/80 z-40 flex items-center justify-center p-4">
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 max-w-md w-full shadow-2xl">
+                        <div class="flex items-center justify-between mb-5">
+                            <h3 id="camera-modal-title" class="text-xl font-semibold"><i class="fas fa-camera text-cyan-400 mr-2"></i>Add Camera</h3>
+                            <button onclick="closeCameraModal()" class="text-zinc-400 hover:text-white"><i class="fas fa-xmark text-xl"></i></button>
+                        </div>
+                        <input type="hidden" id="camera-id">
+                        <label class="block text-xs text-zinc-400 mb-1">Name</label>
+                        <input id="camera-name" type="text" placeholder="Front Door" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-cyan-500">
+                        <label class="block text-xs text-zinc-400 mb-1">Source</label>
+                        <select id="camera-source" onchange="onCameraSourceChange()" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                            <option value="ha">Home Assistant camera entity</option>
+                            <option value="rtsp">RTSP stream</option>
+                        </select>
+                        <div id="camera-ha-field">
+                            <label class="block text-xs text-zinc-400 mb-1">HA entity ID</label>
+                            <input id="camera-entity-id" type="text" placeholder="camera.front_door" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-cyan-500">
+                        </div>
+                        <div id="camera-rtsp-field" class="hidden">
+                            <label class="block text-xs text-zinc-400 mb-1">RTSP URL</label>
+                            <input id="camera-rtsp-url" type="text" placeholder="rtsp://192.168.1.100:554/stream" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-cyan-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-4 mb-4">
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Person alert cooldown (s)</label>
+                                <input id="camera-person-cooldown" type="number" value="300" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-zinc-400 mb-1">Fall window (s of absence)</label>
+                                <input id="camera-fall-window" type="number" value="120" class="w-full bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                            </div>
+                        </div>
+                        <div class="space-y-2 mb-5">
+                            <label class="flex items-center gap-2 text-sm cursor-pointer"><input id="camera-detect-enabled" type="checkbox" checked class="accent-cyan-500"> Enable detection on this camera</label>
+                            <label class="flex items-center gap-2 text-sm cursor-pointer"><input id="camera-alert-person" type="checkbox" checked class="accent-cyan-500"> Alert on person detected</label>
+                            <label class="flex items-center gap-2 text-sm cursor-pointer"><input id="camera-alert-fall" type="checkbox" checked class="accent-cyan-500"> Alert on possible fall</label>
+                        </div>
+                        <button onclick="saveCamera()" class="w-full bg-cyan-600 hover:bg-cyan-700 py-3 rounded-2xl font-medium">Save Camera</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="voice-page" class="page">
+                <h3 class="text-2xl font-semibold mb-6">Voice</h3>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+                        <h4 class="text-lg font-semibold mb-4">Active engine</h4>
+                        <div id="voice-current" class="text-sm text-zinc-400 mb-4">Loading...</div>
+                        <div class="flex gap-2">
+                            <input id="speak-input" type="text" placeholder="Say something…" value="Hello, I am BRIXBY. How can I help?" class="flex-1 bg-zinc-800 border border-zinc-700 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500" data-testid="voice-speak-input">
+                            <button onclick="testSpeak()" class="bg-emerald-600 hover:bg-emerald-700 px-6 rounded-2xl font-medium" data-testid="voice-speak-btn"><i class="fas fa-volume-up"></i> Speak</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+                        <h4 class="text-lg font-semibold mb-4">Select engine &amp; voice</h4>
+                        <label class="block text-xs text-zinc-500 mb-1">Engine</label>
+                        <select id="voice-engine-select" onchange="onEngineChange()" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="voice-engine-select"></select>
+                        <label class="block text-xs text-zinc-500 mb-1">Voice</label>
+                        <select id="voice-voice-select" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="voice-voice-select"></select>
+                        <p id="voice-voice-meta" class="text-xs text-zinc-500 mb-3"></p>
+                        <div class="grid grid-cols-3 gap-2 mb-4">
+                            <button onclick="previewVoice()" class="bg-zinc-800 hover:bg-zinc-700 py-2 rounded-2xl text-sm" data-testid="voice-preview-btn"><i class="fas fa-play mr-1"></i>Preview</button>
+                            <button onclick="downloadVoice()" class="bg-amber-600 hover:bg-amber-700 py-2 rounded-2xl text-sm" data-testid="voice-download-btn"><i class="fas fa-download mr-1"></i>Download</button>
+                            <button onclick="saveVoiceConfig()" class="bg-blue-600 hover:bg-blue-700 py-2 rounded-2xl text-sm font-medium" data-testid="voice-save-btn"><i class="fas fa-save mr-1"></i>Save</button>
+                        </div>
+                        <audio id="voice-preview-audio" controls class="w-full hidden"></audio>
+                    </div>
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="voice-stt-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-headphones-simple text-blue-400 mr-2"></i>Wake word &amp; STT <span class="text-xs text-zinc-500">(for when the mic arrives)</span></h4>
+                        <label class="block text-xs text-zinc-500 mb-1">Engine</label>
+                        <select id="stt-engine-select" onchange="onSttEngineChange()" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="stt-engine-select"></select>
+                        <label class="block text-xs text-zinc-500 mb-1">Model</label>
+                        <select id="stt-model-select" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="stt-model-select"></select>
+                        <p id="stt-meta" class="text-xs text-zinc-500 mb-3"></p>
+                        <label class="block text-xs text-zinc-500 mb-1">Wake phrase</label>
+                        <input id="stt-wake-word" type="text" placeholder="brixby" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="stt-wake-input">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="downloadSttModel()" class="bg-amber-600 hover:bg-amber-700 py-2 rounded-2xl text-sm" data-testid="stt-download-btn"><i class="fas fa-download mr-1"></i>Download</button>
+                            <button onclick="saveSttConfig()" class="bg-blue-600 hover:bg-blue-700 py-2 rounded-2xl text-sm font-medium" data-testid="stt-save-btn"><i class="fas fa-save mr-1"></i>Save</button>
+                        </div>
+                        <p class="text-xs text-zinc-500 mt-3">Always-listening is started by <code>start.sh</code> only when a microphone is detected — no CPU cost until then.</p>
+                    </div>
+                </div>
+
+                <!-- Voice Training -->
+                <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 mt-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h4 class="text-lg font-semibold"><i class="fas fa-microphone-lines text-violet-400 mr-2"></i>Voice Training <span class="text-xs text-zinc-500 font-normal">— who's speaking?</span></h4>
+                        <button onclick="openEnrollModal()" class="bg-violet-600 hover:bg-violet-700 px-4 py-2 rounded-2xl text-sm font-medium"><i class="fas fa-plus mr-1"></i>Enroll Speaker</button>
+                    </div>
+                    <p class="text-xs text-zinc-500 mb-4">Each person records 3 short samples. BRIXBY learns to recognise them and applies the correct access profile automatically when they speak.</p>
+                    <div id="speakers-list" class="space-y-3">
+                        <p class="text-zinc-500 text-sm">Loading…</p>
+                    </div>
+                </div>
+
+                <!-- Enroll Speaker Modal -->
+                <div id="enroll-modal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+                    <div class="bg-zinc-900 border border-violet-800 rounded-3xl p-8 max-w-md w-full shadow-2xl">
+                        <div class="flex items-center justify-between mb-5">
+                            <h3 class="text-xl font-semibold"><i class="fas fa-microphone-lines text-violet-400 mr-2"></i>Enroll Speaker</h3>
+                            <button onclick="closeEnrollModal()" class="text-zinc-400 hover:text-white"><i class="fas fa-xmark text-xl"></i></button>
+                        </div>
+                        <div id="enroll-step-1">
+                            <label class="block text-xs text-zinc-400 mb-1">Name</label>
+                            <input id="enroll-name" type="text" placeholder="e.g. Mom" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:border-violet-500">
+                            <label class="block text-xs text-zinc-400 mb-1">Access profile</label>
+                            <select id="enroll-profile" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                                <option value="admin">Admin — full control</option>
+                                <option value="mod" selected>Mod — can control devices</option>
+                                <option value="limited">Limited — read-only + chat</option>
+                            </select>
+                            <label class="block text-xs text-zinc-400 mb-1">Link to family member (optional)</label>
+                            <select id="enroll-family-member" class="w-full mb-5 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm">
+                                <option value="">— none —</option>
+                            </select>
+                            <button onclick="startEnrollment()" class="w-full bg-violet-600 hover:bg-violet-700 py-3 rounded-2xl font-medium">Next: Record Samples →</button>
+                        </div>
+                        <div id="enroll-step-2" class="hidden">
+                            <p class="text-sm text-zinc-300 mb-1">Enrolling: <strong id="enroll-display-name"></strong></p>
+                            <p class="text-xs text-zinc-500 mb-4">Record <strong id="enroll-needed">3</strong> samples. Say anything natural — a sentence works best. Each clip should be 2–5 seconds.</p>
+                            <div id="enroll-sample-status" class="space-y-2 mb-4"></div>
+                            <div id="enroll-record-area" class="text-center">
+                                <button id="enroll-record-btn" onclick="recordSample()" class="bg-violet-600 hover:bg-violet-700 px-8 py-3 rounded-2xl font-medium text-sm">
+                                    <i class="fas fa-circle text-red-400 mr-2"></i>Record Sample <span id="enroll-sample-num">1</span>
+                                </button>
+                                <p id="enroll-recording-status" class="text-xs text-zinc-500 mt-2"></p>
+                            </div>
+                            <div id="enroll-complete" class="hidden text-center mt-4">
+                                <p class="text-emerald-400 font-semibold mb-3"><i class="fas fa-circle-check mr-1"></i>Speaker enrolled!</p>
+                                <button onclick="closeEnrollModal()" class="bg-zinc-700 hover:bg-zinc-600 px-6 py-2 rounded-2xl text-sm">Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="profiles-page" class="page">
+                <h3 class="text-2xl font-semibold mb-2">Profiles &amp; Permissions</h3>
+                <p class="text-sm text-zinc-400 mb-6">Admin can do everything (locked). Toggle capabilities for Mod and Limited. Admin-exclusive capabilities (marked <span class="text-amber-400">⚡</span>) stay off for Mod/Limited regardless of what's toggled.</p>
+                <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+                    <div id="profiles-grid" class="cap-grid"></div>
+                    <button onclick="saveProfiles()" class="mt-6 bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded-2xl text-sm font-medium" data-testid="profiles-save-btn">Save Permissions</button>
+                </div>
+            </div>
+
+            <!-- RULES -->
+            <div id="rules-page" class="page">
+                <div class="flex items-center justify-between mb-2">
+                    <h3 class="text-2xl font-semibold">Rules</h3>
+                    <button onclick="openRuleEditor()" class="bg-blue-600 hover:bg-blue-700 px-5 py-2.5 rounded-2xl text-sm font-medium" data-testid="rules-new-btn"><i class="fas fa-plus mr-1"></i>New rule</button>
+                </div>
+                <p class="text-sm text-zinc-400 mb-6">WHEN an event fires · IF all conditions pass · THEN run every action in order. Per-rule <b>needs approval</b> queues the actions and asks for Yes/No on Telegram before running.</p>
+                <div id="rules-list" class="space-y-3"></div>
+
+                <!-- Rule editor modal -->
+                <div id="rule-editor" class="hidden fixed inset-0 bg-black/80 z-40 flex items-start justify-center p-4 overflow-auto">
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 max-w-3xl w-full my-8">
+                        <div class="flex justify-between items-center mb-6">
+                            <h3 class="text-xl font-semibold"><i class="fas fa-diagram-project mr-2"></i><span id="rule-editor-title">New rule</span></h3>
+                            <button onclick="closeRuleEditor()" class="text-zinc-400 hover:text-white"><i class="fas fa-xmark text-xl"></i></button>
+                        </div>
+                        <input id="rule-id" type="hidden">
+                        <label class="block text-xs text-zinc-500 mb-1">Name</label>
+                        <input id="rule-name" type="text" placeholder="Auto-block new devices at night" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="rule-name-input">
+
+                        <label class="block text-xs text-zinc-500 mb-1">WHEN event</label>
+                        <input id="rule-event" type="text" placeholder="new_device_seen" list="event-suggestions" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm mono">
+                        <datalist id="event-suggestions">
+                            <option value="*">
+                            <option value="new_device_seen"><option value="network_scan">
+                            <option value="block_device"><option value="allow_device"><option value="autonomous_block">
+                            <option value="chat">
+                            <option value="ha_state_changed"><option value="ha_entity_added"><option value="ha_websocket_connected">
+                            <option value="family_absence_alert"><option value="motion_inactivity_alert">
+                            <option value="sos_triggered">
+                            <option value="unknown_device_pending"><option value="unknown_device_auto_blocked">
+                            <option value="task_created"><option value="task_finished"><option value="task_approval_requested">
+                            <option value="wellness_checkin"><option value="alert_acknowledged">
+                            <option value="db_integrity_warning"><option value="db_backup">
+                        </datalist>
+
+                        <label class="block text-xs text-zinc-500 mb-1">Conditions (JSON array; each object is evaluated with AND)</label>
+                        <textarea id="rule-conditions" rows="3" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm mono">[]</textarea>
+                        <p class="text-xs text-zinc-500 -mt-3 mb-4">Types: <code>time_range {start,end}</code> · <code>weekday {days:[0..6]}</code> · <code>count {event, in_last_minutes, min}</code> · <code>always</code></p>
+
+                        <label class="block text-xs text-zinc-500 mb-1">THEN actions (JSON array; run in order)</label>
+                        <textarea id="rule-actions" rows="5" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm mono"></textarea>
+                        <p class="text-xs text-zinc-500 -mt-3 mb-4">Types: <code>block {target}</code> · <code>allow {target}</code> · <code>announce {text}</code> · <code>telegram_notify {text}</code> · <code>ha_call_service {domain,service,entity_id}</code> · <code>scan</code> · <code>chat {prompt,profile}</code> · <code>emergency_alert {title,body,member_name}</code> · <code>wellness_check {member_name}</code> · <code>take_snapshot {camera_entity_id}</code> · <code>update_member_status {member_name,status}</code>. Placeholders: <code>${'$'}{'{'}event.ip{'}'}</code>.</p>
+
+                        <div class="flex items-center gap-6 mb-6">
+                            <label class="flex items-center gap-2 text-sm"><input id="rule-enabled" type="checkbox" checked> Enabled</label>
+                            <label class="flex items-center gap-2 text-sm"><input id="rule-approval" type="checkbox"> Require Telegram approval</label>
+                        </div>
+
+                        <div class="flex gap-2">
+                            <button onclick="testRule()" class="flex-1 bg-zinc-800 hover:bg-zinc-700 py-3 rounded-2xl text-sm font-medium" data-testid="rule-test-btn"><i class="fas fa-flask mr-1"></i>Dry-run</button>
+                            <button onclick="saveRule()" class="flex-1 bg-blue-600 hover:bg-blue-700 py-3 rounded-2xl text-sm font-medium" data-testid="rule-save-btn"><i class="fas fa-save mr-1"></i>Save</button>
+                        </div>
+                        <pre id="rule-test-result" class="hidden mt-4 bg-black/50 p-3 rounded-2xl text-xs mono text-zinc-300 overflow-auto"></pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SETTINGS -->
+            <div id="settings-page" class="page">
+                <h3 class="text-2xl font-semibold mb-8">Settings</h3>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-ha-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-house text-blue-400 mr-2"></i>Home Assistant</h4>
+                        <input id="ha-url" type="text" placeholder="http://localhost:8123" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="ha-url-input">
+                        <input id="ha-token" type="password" placeholder="Long-lived access token" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="ha-token-input">
+                        <button onclick="saveHA()" class="w-full bg-emerald-600 hover:bg-emerald-700 py-3 rounded-2xl text-sm font-medium" data-testid="ha-save-btn">Save &amp; Connect</button>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-ha-webhook-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-arrow-right-arrow-left text-blue-400 mr-2"></i>HA → BRIXBY webhook</h4>
+                        <p class="text-xs text-zinc-500 mb-3">Paste this into HA's <span class="mono">secrets.yaml</span> — then use the <span class="mono">rest_command</span> snippet shown below to let HA call BRIXBY.</p>
+                        <div class="mb-3">
+                            <div class="flex justify-between items-center mb-1"><span class="text-xs text-zinc-400">Webhook token</span><button onclick="rotateWebhookToken()" class="text-xs text-amber-400 hover:text-amber-300" data-testid="rotate-webhook-btn"><i class="fas fa-rotate"></i> Rotate</button></div>
+                            <div id="ha-webhook-token" class="token-box mono text-xs text-emerald-300">—</div>
+                        </div>
+                        <pre id="ha-webhook-snippet" class="bg-black/50 text-xs text-zinc-400 p-3 rounded-2xl overflow-auto mono leading-relaxed"></pre>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-telegram-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fa-brands fa-telegram text-blue-400 mr-2"></i>Telegram</h4>
+                        <input id="tg-token" type="text" placeholder="Bot token" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="tg-token-input">
+                        <input id="tg-chat" type="text" placeholder="Chat ID" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="tg-chat-input">
+                        <div class="grid grid-cols-2 gap-2 mb-3">
+                            <button onclick="saveTelegram()" class="bg-blue-600 hover:bg-blue-700 py-3 rounded-2xl text-sm font-medium" data-testid="tg-save-btn">Save</button>
+                            <button onclick="testTelegram()" class="bg-zinc-800 hover:bg-zinc-700 py-3 rounded-2xl text-sm" data-testid="tg-test-btn">Test message</button>
+                        </div>
+                        <label class="block text-xs text-zinc-500 mt-2 mb-1">Public base URL (for approval callbacks)</label>
+                        <div class="flex gap-2">
+                            <input id="tg-base-url" type="text" placeholder="https://brixby.mydomain.com" class="flex-1 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="tg-base-input">
+                            <button onclick="setTelegramWebhook()" class="bg-emerald-600 hover:bg-emerald-700 px-4 rounded-2xl text-sm" data-testid="tg-hook-btn">Set webhook</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 lg:col-span-2" data-testid="settings-hamap-card">
+                        <h4 class="text-lg font-semibold mb-2"><i class="fas fa-map-pin text-emerald-400 mr-2"></i>HA device map <span class="text-xs text-zinc-500">(route block/allow through HA — Eero, UniFi, anything)</span></h4>
+                        <p class="text-sm text-zinc-400 mb-4">When you block a mapped device BRIXBY calls the HA service below (typically <code class="mono">switch.turn_off</code> on an Eero pause switch), plus the usual iptables rule.</p>
+                        <div id="ha-map-list" class="space-y-2 mb-4"></div>
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+                            <input id="hm-id" type="text" placeholder="Device IP or MAC" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-3 py-2 text-sm" data-testid="hamap-id-input">
+                            <input id="hm-entity" type="text" placeholder="switch.eero_kitchen_pause" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-3 py-2 text-sm" data-testid="hamap-entity-input">
+                            <input id="hm-block" type="text" placeholder="block action (switch.turn_off)" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-3 py-2 text-sm" data-testid="hamap-block-input">
+                            <input id="hm-allow" type="text" placeholder="allow action (switch.turn_on)" class="bg-zinc-800 border border-zinc-700 rounded-2xl px-3 py-2 text-sm" data-testid="hamap-allow-input">
+                        </div>
+                        <button onclick="saveHaMap()" class="mt-3 bg-blue-600 hover:bg-blue-700 px-5 py-2.5 rounded-2xl text-sm font-medium" data-testid="hamap-save-btn"><i class="fas fa-plus mr-1"></i>Add mapping</button>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-eero-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-wifi text-amber-400 mr-2"></i>Eero</h4>
+                        <input id="eero-email" type="email" placeholder="Eero account email" class="w-full mb-4 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="eero-email-input">
+                        <button onclick="saveEero()" class="w-full bg-amber-600 hover:bg-amber-700 py-3 rounded-2xl text-sm font-medium" data-testid="eero-save-btn">Save Eero</button>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-ollama-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-microchip text-blue-400 mr-2"></i>Ollama</h4>
+                        <input id="ollama-url" type="text" placeholder="http://localhost:11434" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="ollama-url-input">
+                        <div class="flex gap-2 mb-3">
+                            <select id="ollama-model-select" class="flex-1 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="ollama-model-select"><option>— loading —</option></select>
+                            <button onclick="refreshModels()" class="bg-zinc-800 hover:bg-zinc-700 px-4 rounded-2xl text-sm" data-testid="ollama-refresh-btn"><i class="fas fa-rotate"></i></button>
+                        </div>
+                        <input id="ollama-model" type="text" placeholder="Or type a model (llama3.2:3b)" class="w-full mb-2 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="ollama-model-input">
+                        <p id="ollama-status" class="text-xs text-zinc-500 mb-4"></p>
+                        <button onclick="saveOllama()" class="w-full bg-blue-600 hover:bg-blue-700 py-3 rounded-2xl text-sm font-medium" data-testid="ollama-save-btn">Save Ollama</button>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-tokens-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-key text-red-400 mr-2"></i>Admin &amp; Mod Tokens</h4>
+                        <label class="block text-xs text-zinc-500 mb-1">New admin token</label>
+                        <input id="new-admin-token" type="password" placeholder="Min 8 chars" class="w-full mb-3 bg-zinc-800 border border-zinc-700 rounded-2xl px-4 py-3 text-sm" data-testid="new-admin-token-input">
+                        <button onclick="changeAdminToken()" class="w-full mb-5 bg-red-600 hover:bg-red-700 py-3 rounded-2xl text-sm font-medium" data-testid="change-admin-btn">Change Admin Token</button>
+                        <button onclick="rotateModToken()" class="w-full bg-amber-600 hover:bg-amber-700 py-3 rounded-2xl text-sm font-medium" data-testid="rotate-mod-btn"><i class="fas fa-rotate mr-2"></i>Rotate Mod Token</button>
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6" data-testid="settings-backup-card">
+                        <h4 class="text-lg font-semibold mb-4"><i class="fas fa-cloud-arrow-down text-zinc-400 mr-2"></i>Backup / Restore</h4>
+                        <button onclick="downloadBackup()" class="w-full mb-3 bg-zinc-800 hover:bg-zinc-700 py-3 rounded-2xl text-sm font-medium" data-testid="backup-download-btn"><i class="fas fa-download mr-2"></i>Download Backup</button>
+                        <input id="restore-file" type="file" accept="application/json" onchange="uploadRestore()" class="block w-full text-sm text-zinc-400 file:mr-3 file:py-3 file:px-5 file:rounded-2xl file:border-0 file:bg-zinc-800 file:text-zinc-200 hover:file:bg-zinc-700" data-testid="restore-file-input">
+                    </div>
+
+                    <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 lg:col-span-2" data-testid="settings-storage-card">
+                        <div class="flex justify-between items-center mb-4">
+                            <h4 class="text-lg font-semibold"><i class="fas fa-database text-emerald-400 mr-2"></i>Storage &amp; integrity</h4>
+                            <div class="flex gap-2">
+                                <button onclick="dbValidate(false)" class="bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-xl text-xs" data-testid="db-validate-btn"><i class="fas fa-stethoscope mr-1"></i>Quick check</button>
+                                <button onclick="dbValidate(true)" class="bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-xl text-xs"><i class="fas fa-magnifying-glass-chart mr-1"></i>Full validate</button>
+                                <button onclick="dbBackup()" class="bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-xl text-xs" data-testid="db-backup-btn"><i class="fas fa-floppy-disk mr-1"></i>Snapshot</button>
+                                <button onclick="dbRepair()" class="bg-red-900/60 hover:bg-red-900 text-red-200 px-3 py-1.5 rounded-xl text-xs" data-testid="db-repair-btn"><i class="fas fa-screwdriver-wrench mr-1"></i>Repair</button>
+                            </div>
+                        </div>
+                        <div id="storage-info" class="text-xs text-zinc-400 mono"></div>
+                        <pre id="db-result" class="hidden mt-3 bg-black/50 p-3 rounded-2xl text-xs mono text-zinc-300 overflow-auto max-h-64"></pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LOGS -->
+            <div id="logs-page" class="page">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="text-2xl font-semibold">Event Log</h3>
+                    <button onclick="loadLogs()" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-sm" data-testid="logs-refresh-btn"><i class="fas fa-rotate"></i> Refresh</button>
+                </div>
+                <div id="logs-list" class="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 text-sm mono"></div>
+            </div>
+
+        </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container" class="fixed bottom-6 right-6 flex flex-col gap-3 z-50"></div>
+
+<script>
+// ===============================================
+// Auth + API
+// ===============================================
+const TOKEN_KEY = "brixby_admin_token";
+let authToken = localStorage.getItem(TOKEN_KEY) || "";
+let me = null;  // { profile, name, capabilities }
+let recognition = null;
+let listening = false;
+let engineCache = null;
+
+function showToast(message, type = "success") {
+    const container = document.getElementById("toast-container");
+    const t = document.createElement("div");
+    const bg = type === "success" ? "bg-emerald-600" : type === "error" ? "bg-red-600" : "bg-zinc-700";
+    const icon = type === "success" ? "fa-check-circle" : type === "error" ? "fa-xmark-circle" : "fa-info-circle";
+    t.className = `toast px-6 py-4 rounded-3xl shadow-2xl flex items-center gap-3 text-sm font-medium text-white ${bg}`;
+    t.innerHTML = `<i class="fas ${icon}"></i><span>${escapeHtml(message)}</span>`;
+    container.appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+}
+function escapeHtml(s) {
+    return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function suggestToken(targetId) {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    const arr = new Uint32Array(24);
+    crypto.getRandomValues(arr);
+    const token = Array.from(arr).map(n => chars[n % chars.length]).join("");
+    document.getElementById(targetId).value = token;
+    document.getElementById(targetId).type = "text";
+}
+async function apiFetch(url, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+        localStorage.removeItem(TOKEN_KEY); authToken = ""; hideAll();
+        document.getElementById("login-modal").classList.remove("hidden");
+        throw new Error("Unauthorized");
+    }
+    if (res.status === 503) {
+        hideAll(); document.getElementById("setup-modal").classList.remove("hidden");
+        throw new Error("Not configured");
+    }
+    if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${txt}`);
+    }
+    const ct = res.headers.get("content-type") || "";
+    return ct.includes("application/json") ? res.json() : res.blob();
+}
+function hideAll() {
+    ["setup-modal","login-modal","main-ui","secrets-modal"].forEach(id =>
+        document.getElementById(id).classList.add("hidden"));
+}
+async function boot() {
+    try {
+        const cfg = await fetch("/api/admin/config/public").then(r => r.json());
+        const sv = document.getElementById("sidebar-version");
+        if (sv) sv.textContent = `v${cfg.version || "?"} • Local Home AI`;
+        if (!cfg.configured) { hideAll(); document.getElementById("setup-modal").classList.remove("hidden"); return; }
+        if (!authToken)     { hideAll(); document.getElementById("login-modal").classList.remove("hidden"); return; }
+        me = await apiFetch("/api/admin/whoami");
+        showMain();
+    } catch (e) {
+        if (e.message !== "Unauthorized" && e.message !== "Not configured")
+            showToast("Backend unreachable: " + e.message, "error");
+    }
+}
+async function doSetup() {
+    const token = document.getElementById("setup-token").value;
+    const confirm = document.getElementById("setup-token-confirm").value;
+    const modToken = document.getElementById("setup-mod-token").value.trim() || null;
+    if (token.length < 8) return showToast("Admin token too short", "error");
+    if (token !== confirm) return showToast("Admin tokens do not match", "error");
+    if (modToken && modToken === token) return showToast("Mod token must differ from admin", "error");
+    try {
+        const res = await fetch("/api/admin/setup", {
+            method: "POST", headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({ admin_token: token, mod_token: modToken }),
+        });
+        if (!res.ok) { const err = await res.json().catch(()=>({detail:"Setup failed"})); throw new Error(err.detail); }
+        const data = await res.json();
+        localStorage.setItem(TOKEN_KEY, token); authToken = token;
+        showSecrets([
+            { label: "Admin token", value: token },
+            { label: "Mod token (share with mods)", value: data.mod_token },
+            { label: "HA webhook token (for HA rest_command)", value: data.ha_webhook_token },
+        ]);
+        me = await apiFetch("/api/admin/whoami");
+        showMain();
+    } catch (e) { showToast(e.message, "error"); }
+}
+async function doLogin() {
+    const token = document.getElementById("login-token").value.trim();
+    if (!token) return showToast("Enter a token", "error");
+    authToken = token;
+    try {
+        me = await apiFetch("/api/admin/whoami");
+        localStorage.setItem(TOKEN_KEY, token);
+        hideAll(); showMain();
+    } catch (e) { authToken = ""; }
+}
+function doLogout() { localStorage.removeItem(TOKEN_KEY); authToken = ""; me = null; hideAll(); document.getElementById("login-modal").classList.remove("hidden"); }
+function showSecrets(items) {
+    const body = document.getElementById("secrets-body");
+    body.innerHTML = items.filter(i => i.value).map(i => `
+        <div>
+            <div class="text-xs text-zinc-400 mb-1">${escapeHtml(i.label)}</div>
+            <div class="token-box mono text-sm text-emerald-300 flex justify-between items-center gap-2">
+                <span class="flex-1 break-all">${escapeHtml(i.value)}</span>
+                <button onclick="copyText('${i.value.replace(/'/g,"\\'")}')" class="text-blue-400 hover:text-blue-300 text-xs"><i class="fas fa-copy"></i></button>
+            </div>
+        </div>
+    `).join("");
+    document.getElementById("secrets-modal").classList.remove("hidden");
+}
+function copyText(s) { navigator.clipboard.writeText(s).then(()=>showToast("Copied","success")); }
+function showMain() {
+    document.getElementById("main-ui").classList.remove("hidden");
+    applyCapabilities();
+    document.getElementById("profile-badge").innerHTML = `Signed in as <b class="text-emerald-400">${escapeHtml(me.name)}</b>`;
+    document.getElementById("header-right").innerHTML = `<i class="fas fa-user"></i> ${escapeHtml(me.role)}`;
+    navigateTo("dashboard");
+    pollTaskBadge();
+}
+function applyCapabilities() {
+    // Hide nav links + any element with data-cap the caller doesn't have.
+    document.querySelectorAll("[data-cap]").forEach(el => {
+        const cap = el.dataset.cap;
+        const allowed = !!(me && me.capabilities && me.capabilities[cap]);
+        el.style.display = allowed ? "" : "none";
+    });
+}
+function navigateTo(page) {
+    document.querySelectorAll(".page").forEach(d => d.classList.remove("active"));
+    const t = document.getElementById(page + "-page");
+    if (t) t.classList.add("active");
+    document.querySelectorAll(".nav-link").forEach(a => a.classList.toggle("active", a.dataset.page === page));
+    const titles = { dashboard:"Dashboard", devices:"Devices", ha:"Home Assistant", family:"Family", cameras:"Cameras", chat:"AI Chat", voice:"Voice", profiles:"Profiles & Permissions", rules:"Rules", tasks:"Agent Tasks", settings:"Settings", logs:"Logs" };
+    document.getElementById("page-title").textContent = titles[page] || page;
+    if (page === "dashboard") loadDashboard();
+    if (page === "devices")   loadDevices();
+    if (page === "ha")        loadHAEntities();
+    if (page === "family")    loadFamily();
+    if (page === "cameras")   loadCameras();
+    if (page === "chat")      loadChat();
+    if (page === "settings")  loadSettings();
+    if (page === "voice")     loadVoice();
+    if (page === "profiles")  loadProfiles();
+    if (page === "rules")     loadRules();
+    if (page === "tasks")     loadTasks();
+    if (page === "logs")      loadLogs();
+}
+
+// ===============================================
+// Dashboard
+// ===============================================
+async function loadDashboard() {
+    try {
+        const s = await apiFetch("/api/admin/status");
+        const cards = [
+            ["Ollama",         s.ollama_connected ? "Online" : "Offline",  s.ollama_connected ? "text-emerald-400" : "text-red-400"],
+            ["Home Assistant", s.ha_connected     ? "Connected" : "Offline", s.ha_connected ? "text-emerald-400" : "text-zinc-400"],
+            ["Devices",        s.devices_count,   "text-blue-400"],
+            ["Blocked",        s.blocked_count,   s.blocked_count > 0 ? "text-red-400" : "text-zinc-400"],
+        ];
+        document.getElementById("status-cards").innerHTML = cards.map(([l,v,c]) => `
+            <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+                <div class="text-zinc-400 text-sm">${escapeHtml(l)}</div>
+                <div class="text-4xl font-bold ${c} mt-2">${escapeHtml(v)}</div>
+            </div>`).join("");
+        const notes = [];
+        if (s.store) notes.push(`Storage: <b>${escapeHtml(s.store.backend)}</b>${s.store.fallback_reason ? ` (${escapeHtml(s.store.fallback_reason)})` : ""}`);
+        if (s.iptables && !s.iptables.iptables_available) notes.push(`⚠️ iptables unavailable — blocks are recorded but not enforced.`);
+        if (s.tts && !s.tts.available) notes.push(`ℹ️ TTS unavailable on this host.`);
+        else if (s.tts) notes.push(`TTS engines: ${s.tts.engines.join(", ")} · active: <b>${escapeHtml(s.tts.current.engine)}</b>`);
+        notes.push(`Model: ${escapeHtml(s.model)} · Events today: ${s.events_today}`);
+        document.getElementById("recent-activity").innerHTML = notes.map(n => `<div class="py-1">${n}</div>`).join("");
+    } catch (e) {}
+    loadExtensions();
+}
+
+async function loadExtensions() {
+    try {
+        const d = await apiFetch("/api/tasks/dashboard/extensions");
+        const el = document.getElementById("dashboard-extensions");
+        const exts = d.extensions || [];
+        if (!exts.length) {
+            el.innerHTML = `<div class="col-span-full text-zinc-500 text-sm bg-zinc-900/50 border border-zinc-800 border-dashed rounded-3xl p-6 text-center">No AI-added items yet. Go to the Chat page and say something like <i>"Add a button for Movie Time that turns off all lights"</i>.</div>`;
+            return;
+        }
+        el.innerHTML = exts.map(e => renderExtension(e)).join("");
+    } catch (err) {}
+}
+
+function renderExtension(e) {
+    const colors = { blue:"text-blue-400", emerald:"text-emerald-400", red:"text-red-400", amber:"text-amber-400", violet:"text-violet-400" };
+    const color = colors[e.color] || "text-blue-400";
+    const removeBtn = `<button onclick="removeExtension('${escapeHtml(e.id)}')" title="Remove" class="text-zinc-500 hover:text-red-400 absolute top-3 right-3 text-xs"><i class="fas fa-xmark"></i></button>`;
+    if (e.type === "button") {
+        return `<div class="relative bg-zinc-900 border border-zinc-800 rounded-3xl p-5 flex items-center gap-4">
+            ${removeBtn}
+            <i class="fas ${escapeHtml(e.icon || 'fa-sparkles')} ${color} text-2xl"></i>
+            <div class="flex-1 min-w-0">
+                <div class="font-medium truncate">${escapeHtml(e.title)}</div>
+                ${e.body ? `<div class="text-xs text-zinc-500 truncate">${escapeHtml(e.body)}</div>` : ""}
+            </div>
+            <button onclick="triggerExtension('${escapeHtml(e.id)}')" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-2xl text-xs font-medium">Run</button>
+        </div>`;
+    }
+    if (e.type === "html") {
+        // Sandbox the AI-authored HTML in an iframe so it can't touch BRIXBY state.
+        const safeHtml = `<!DOCTYPE html><meta charset='utf-8'><style>body{font-family:system-ui;background:transparent;color:#e4e4e7;margin:0;padding:12px}</style>${e.body}`;
+        return `<div class="relative bg-zinc-900 border border-zinc-800 rounded-3xl p-5 overflow-hidden">
+            ${removeBtn}
+            <div class="flex items-center gap-2 mb-3"><i class="fas ${escapeHtml(e.icon || 'fa-code')} ${color}"></i><span class="font-medium">${escapeHtml(e.title)}</span></div>
+            <iframe srcdoc="${escapeHtml(safeHtml)}" sandbox="allow-same-origin" class="w-full h-32 bg-zinc-950 rounded-xl border border-zinc-800"></iframe>
+        </div>`;
+    }
+    // default: card
+    return `<div class="relative bg-zinc-900 border border-zinc-800 rounded-3xl p-5">
+        ${removeBtn}
+        <div class="flex items-center gap-3 mb-2"><i class="fas ${escapeHtml(e.icon || 'fa-sparkles')} ${color}"></i><span class="font-medium">${escapeHtml(e.title)}</span></div>
+        <div class="text-sm text-zinc-400" id="ext-body-${escapeHtml(e.id)}">${escapeHtml(e.body || "")}</div>
+    </div>`;
+}
+
+async function triggerExtension(id) {
+    try {
+        const list = await apiFetch("/api/tasks/dashboard/extensions");
+        const ext = (list.extensions || []).find(e => e.id === id);
+        if (!ext || !ext.endpoint) { showToast("This extension has no action", "info"); return; }
+        await apiFetch(ext.endpoint, {method:"POST", body: JSON.stringify(ext.payload || {})});
+        showToast(`${ext.title} — done`, "success");
+    } catch (e) { showToast("Extension failed: "+e.message, "error"); }
+}
+async function removeExtension(id) {
+    try { await apiFetch("/api/tasks/dashboard/extensions/"+encodeURIComponent(id),{method:"DELETE"}); showToast("Removed","success"); loadExtensions(); }
+    catch (e) { showToast("Remove failed","error"); }
+}
+
+// ===============================================
+// Devices
+// ===============================================
+let _lastDevicesData = null;
+
+async function loadDevices() {
+    const el = document.getElementById("devices-list");
+    el.innerHTML = `<div class="col-span-full text-zinc-500">Loading…</div>`;
+    try { renderDevices(await apiFetch("/api/devices/")); }
+    catch (e) { el.innerHTML = `<div class="col-span-full text-red-400">Failed to load devices</div>`; }
+}
+function sortDevices() {
+    if (_lastDevicesData) renderDevices(_lastDevicesData);
+}
+function renderDevices(data) {
+    _lastDevicesData = data;
+    const blocked = new Set(data.blocked || []);
+    let devices = [...(data.devices || [])];
+    const el = document.getElementById("devices-list");
+    if (!devices.length) { el.innerHTML = `<div class="col-span-full text-zinc-500">No devices discovered yet. Click <b>Scan Network</b>.</div>`; return; }
+
+    // Sort
+    const sortBy = document.getElementById("device-sort")?.value || "name";
+    devices.sort((a, b) => {
+        if (sortBy === "ip") {
+            // Use zero-padded string comparison to avoid 32-bit signed int overflow
+            const ipKey = ip => (ip||"").split(".").map(n => (parseInt(n)||0).toString().padStart(3,"0")).join(".");
+            return ipKey(a.ip).localeCompare(ipKey(b.ip));
+        }
+        if (sortBy === "status") {
+            if (a.online !== b.online) return a.online ? -1 : 1;
+            const aB = blocked.has(a.ip)||blocked.has(a.mac)||blocked.has(a.name);
+            const bB = blocked.has(b.ip)||blocked.has(b.mac)||blocked.has(b.name);
+            if (aB !== bB) return aB ? 1 : -1;
+            return 0;
+        }
+        return (a.display_name||a.name||a.ip||"").toLowerCase().localeCompare((b.display_name||b.name||b.ip||"").toLowerCase());
+    });
+
+    // Filter
+    const q = (document.getElementById("device-search")?.value||"").toLowerCase();
+    if (q) devices = devices.filter(d =>
+        (d.display_name||d.name||"").toLowerCase().includes(q) ||
+        (d.ip||"").includes(q) || (d.mac||"").toLowerCase().includes(q)
+    );
+
+    if (!devices.length) {
+        el.innerHTML = `<div class="col-span-full text-zinc-500">${q ? `No devices match "<b>${escapeHtml(q)}</b>".` : "No devices discovered yet. Click <b>Scan Network</b>."}</div>`;
+        return;
+    }
+
+    const canBlock = me.capabilities.block_devices;
+    const canAllow = me.capabilities.allow_devices;
+    const canRename = me.capabilities.rename_devices;
+    el.innerHTML = devices.map(d => {
+        const id = d.ip || d.mac || d.name;
+        const isBlocked = blocked.has(d.ip) || blocked.has(d.mac) || blocked.has(d.name);
+        const name = d.display_name || d.name || d.ip || "Unknown";
+        const actionBtn = isBlocked
+            ? (canAllow ? `<button onclick="allowDevice('${escapeHtml(id)}')" class="bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-2xl text-xs font-medium">Unblock</button>` : "")
+            : (canBlock ? `<button onclick="blockDevice('${escapeHtml(id)}')" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded-2xl text-xs font-medium">Block</button>` : "");
+        const renameBtn = canRename ? `<button onclick="renameDevicePrompt('${escapeHtml(id)}', '${escapeHtml(name)}')" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-xs">Rename</button>` : "";
+        return `<div class="bg-zinc-900 border ${isBlocked?'border-red-800':'border-zinc-800'} rounded-3xl p-5">
+            <div class="flex justify-between items-start mb-3">
+                <div class="flex-1 min-w-0">
+                    <div class="font-medium truncate">${escapeHtml(name)}</div>
+                    <div class="text-xs text-zinc-500 mt-1">${escapeHtml(d.ip || "")} ${d.mac && d.mac !== "unknown" ? "• " + escapeHtml(d.mac) : ""}</div>
+                </div>
+                <span class="${d.online?'text-emerald-400':'text-zinc-500'} text-xs">${d.online?'● Online':'○ Offline'}</span>
+            </div>
+            <div class="flex gap-2">${actionBtn}${renameBtn}</div>
+        </div>`;
+    }).join("");
+}
+async function triggerScan() {
+    const btn = document.getElementById("scan-btn");
+    btn.disabled = true; btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Scanning…`;
+    try { const r = await apiFetch("/api/devices/scan"); showToast(`Scan complete: ${r.count} devices`,"success"); await loadDevices(); }
+    catch (e) { showToast("Scan failed","error"); }
+    finally { btn.disabled = false; btn.innerHTML = `<i class="fas fa-satellite-dish"></i> Scan Network`; }
+}
+async function blockDevice(id) {
+    if (!confirm(`Block ${id}?`)) return;
+    try { await apiFetch("/api/devices/block",{method:"POST",body:JSON.stringify({device:id})}); showToast(`Blocked ${id}`,"success"); loadDevices(); }
+    catch (e) { showToast("Block failed","error"); }
+}
+async function allowDevice(id) {
+    try { await apiFetch("/api/devices/allow",{method:"POST",body:JSON.stringify({device:id})}); showToast(`Unblocked ${id}`,"success"); loadDevices(); }
+    catch (e) { showToast("Unblock failed","error"); }
+}
+async function renameDevicePrompt(id, current) {
+    const name = prompt("New name for " + id, current); if (!name) return;
+    try { await apiFetch("/api/devices/rename",{method:"POST",body:JSON.stringify({identifier:id, new_name:name})}); showToast("Renamed","success"); loadDevices(); }
+    catch (e) { showToast("Rename failed","error"); }
+}
+
+// ===============================================
+// HA entities
+// ===============================================
+async function loadHAEntities() {
+    const el = document.getElementById("ha-entities-list");
+    el.innerHTML = `<div class="text-zinc-500 p-4">Loading…</div>`;
+    const domain = document.getElementById("ha-domain").value;
+    try {
+        const data = await apiFetch(domain ? `/api/devices/ha/entities?domain=${encodeURIComponent(domain)}` : "/api/devices/ha/entities");
+        if (data.error) { el.innerHTML = `<div class="text-zinc-400 p-4">${escapeHtml(data.error)}</div>`; return; }
+        const entities = data.entities || [];
+        if (!entities.length) { el.innerHTML = `<div class="text-zinc-500 p-4">No entities.</div>`; return; }
+        const canToggle = me.capabilities.control_ha;
+        el.innerHTML = entities.slice(0,200).map(e => {
+            const togglable = ["light","switch","input_boolean","fan","media_player"].some(d => e.entity_id.startsWith(d+"."));
+            const friendly = (e.attributes && e.attributes.friendly_name) || e.entity_id;
+            return `<div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex justify-between items-center">
+                <div class="min-w-0 flex-1">
+                    <div class="font-medium truncate">${escapeHtml(friendly)}</div>
+                    <div class="text-xs text-zinc-500 truncate">${escapeHtml(e.entity_id)} · <span class="text-zinc-400">${escapeHtml(e.state)}</span></div>
+                </div>
+                ${togglable && canToggle ? `<button onclick="haToggle('${escapeHtml(e.entity_id)}')" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-2xl text-xs font-medium ml-4"><i class="fas fa-power-off"></i> Toggle</button>` : ''}
+            </div>`;
+        }).join("");
+    } catch (e) { el.innerHTML = `<div class="text-red-400 p-4">Failed to load HA entities</div>`; }
+}
+async function haToggle(entity_id) {
+    try { await apiFetch("/api/devices/ha/control",{method:"POST",body:JSON.stringify({entity_id,action:"toggle"})}); showToast(`Toggled ${entity_id}`,"success"); setTimeout(loadHAEntities,500); }
+    catch (e) { showToast("Toggle failed","error"); }
+}
+
+// ===============================================
+// Family
+// ===============================================
+const _statusColors = { ok:"text-emerald-400", concern:"text-amber-400", emergency:"text-red-400", unknown:"text-zinc-500" };
+const _statusIcons  = { ok:"fa-circle-check", concern:"fa-triangle-exclamation", emergency:"fa-circle-exclamation", unknown:"fa-circle-question" };
+
+async function loadFamily() {
+    await Promise.all([loadFamilyMembers(), loadPendingDevices(), loadPendingRuleApprovals()]);
+}
+
+async function loadFamilyMembers() {
+    const el = document.getElementById("family-members-list");
+    el.innerHTML = `<div class="text-zinc-500">Loading…</div>`;
+    try {
+        const d = await apiFetch("/api/family/wellness");
+        const members = d.wellness || [];
+        if (!members.length) {
+            el.innerHTML = `<div class="col-span-full bg-zinc-900 border border-zinc-800 border-dashed rounded-3xl p-10 text-center text-zinc-500">
+                <i class="fas fa-heart text-3xl mb-3 text-rose-800"></i><br>
+                No family members added yet.<br>
+                <button onclick="openAddMember()" class="mt-4 bg-rose-600 hover:bg-rose-700 px-5 py-2 rounded-2xl text-sm text-white">Add First Member</button>
+            </div>`;
+            return;
+        }
+        el.innerHTML = members.map(m => renderMemberCard(m)).join("");
+    } catch (e) { el.innerHTML = `<div class="text-red-400">Failed to load family</div>`; }
+}
+
+function renderMemberCard(m) {
+    const sc = _statusColors[m.wellness_status] || "text-zinc-500";
+    const si = _statusIcons[m.wellness_status] || "fa-circle-question";
+    const lastSeen = m.last_seen_minutes_ago != null
+        ? (m.last_seen_minutes_ago < 60 ? `${m.last_seen_minutes_ago}m ago` : `${Math.floor(m.last_seen_minutes_ago/60)}h ago`)
+        : "Never";
+    const notes = (m.recent_notes || []).slice(-3).reverse();
+    return `<div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6">
+        <div class="flex justify-between items-start mb-4">
+            <div>
+                <div class="flex items-center gap-2 mb-1">
+                    <i class="fas ${si} ${sc}"></i>
+                    <span class="font-semibold text-lg">${escapeHtml(m.name||"")}</span>
+                    <span class="text-xs text-zinc-500 capitalize">${escapeHtml(m.relationship||"")}</span>
+                </div>
+                <div class="text-xs text-zinc-500">Last seen: ${lastSeen}</div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="editMember('${escapeHtml(m.id)}')" class="bg-zinc-800 hover:bg-zinc-700 px-3 py-1 rounded-xl text-xs">Edit</button>
+                <button onclick="deleteMember('${escapeHtml(m.id)}','${escapeHtml(m.name||"")}')" class="bg-zinc-800 hover:bg-red-800 px-3 py-1 rounded-xl text-xs text-zinc-400 hover:text-white">✕</button>
+                <button onclick="sosMember('${escapeHtml(m.name||"")}','${escapeHtml(m.id)}')" class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded-xl text-xs font-bold">SOS</button>
+            </div>
+        </div>
+        ${notes.length ? `<div class="space-y-1 mt-3 border-t border-zinc-800 pt-3">
+            ${notes.map(n=>`<div class="text-xs text-zinc-400"><span class="text-zinc-600">${new Date((n.ts||0)*1000).toLocaleTimeString()}</span> ${escapeHtml(n.note||"")}</div>`).join("")}
+        </div>` : ""}
+    </div>`;
+}
+
+async function loadPendingDevices() {
+    const section = document.getElementById("pending-devices-section");
+    const el = document.getElementById("pending-devices-list");
+    try {
+        const d = await apiFetch("/api/family/pending-devices");
+        const pending = d.pending || [];
+        if (!pending.length) { section.classList.add("hidden"); return; }
+        section.classList.remove("hidden");
+        el.innerHTML = pending.map(p => `
+            <div class="bg-zinc-900 border border-amber-700 rounded-3xl p-4 flex items-center justify-between gap-4">
+                <div>
+                    <div class="font-medium">${escapeHtml(p.name||p.ip||"?")}</div>
+                    <div class="text-xs text-zinc-500">IP: ${escapeHtml(p.ip||"")} • MAC: ${escapeHtml(p.mac||"unknown")}</div>
+                </div>
+                <div class="flex gap-2 flex-shrink-0">
+                    <button onclick="decideDevice('${escapeHtml(p.id)}','allow')" class="bg-emerald-600 hover:bg-emerald-700 px-3 py-1 rounded-xl text-xs font-medium">Allow</button>
+                    <button onclick="decideDevice('${escapeHtml(p.id)}','block')" class="bg-red-600 hover:bg-red-700 px-3 py-1 rounded-xl text-xs font-medium">Block</button>
+                    <button onclick="decideDevice('${escapeHtml(p.id)}','investigate')" class="bg-zinc-700 hover:bg-zinc-600 px-3 py-1 rounded-xl text-xs">Investigate</button>
+                </div>
+            </div>`).join("");
+    } catch(e) { section.classList.add("hidden"); }
+}
+
+async function decideDevice(id, decision) {
+    try {
+        await apiFetch(`/api/family/pending-devices/${encodeURIComponent(id)}/decide`, {method:"POST", body:JSON.stringify({decision})});
+        showToast(`Device ${decision}ed`, "success");
+        loadPendingDevices();
+    } catch(e) { showToast("Failed","error"); }
+}
+
+function openAddMember() {
+    document.getElementById("member-id").value = "";
+    document.getElementById("member-modal-title").textContent = "Add Family Member";
+    ["member-name","member-conditions","member-meds","member-allergies","member-doctor-name","member-doctor-phone","member-devices","member-ha-person","member-ha-presence","member-ha-motion"].forEach(id => { const el=document.getElementById(id); if(el) el.value=""; });
+    document.getElementById("member-absence-mins").value = "120";
+    document.getElementById("member-checkin-hrs").value = "4";
+    document.getElementById("member-modal").classList.remove("hidden");
+}
+
+async function editMember(id) {
+    try {
+        const d = await apiFetch(`/api/family/members/${encodeURIComponent(id)}`);
+        const m = d.member;
+        document.getElementById("member-id").value = m.id;
+        document.getElementById("member-modal-title").textContent = "Edit " + (m.name||"Member");
+        document.getElementById("member-name").value = m.name||"";
+        document.getElementById("member-rel").value = m.relationship||"wife";
+        document.getElementById("member-conditions").value = (m.medical_conditions||[]).join(", ");
+        document.getElementById("member-meds").value = (m.medications||[]).join(", ");
+        document.getElementById("member-allergies").value = (m.allergies||[]).join(", ");
+        document.getElementById("member-doctor-name").value = m.doctor_name||"";
+        document.getElementById("member-doctor-phone").value = m.doctor_phone||"";
+        document.getElementById("member-devices").value = (m.devices||[]).join(", ");
+        document.getElementById("member-ha-person").value = m.ha_person_entity||"";
+        document.getElementById("member-ha-presence").value = m.ha_presence_entity||"";
+        document.getElementById("member-ha-motion").value = (m.ha_motion_entities||[]).join(", ");
+        document.getElementById("member-absence-mins").value = m.absence_threshold_minutes||120;
+        document.getElementById("member-checkin-hrs").value = m.check_in_interval_hours||4;
+        document.getElementById("member-modal").classList.remove("hidden");
+    } catch(e) { showToast("Could not load member","error"); }
+}
+
+function closeMemberModal() { document.getElementById("member-modal").classList.add("hidden"); }
+
+async function saveMember() {
+    const id = document.getElementById("member-id").value;
+    const split = v => v.split(",").map(x=>x.trim()).filter(Boolean);
+    const body = {
+        name: document.getElementById("member-name").value.trim(),
+        relationship: document.getElementById("member-rel").value,
+        medical_conditions: split(document.getElementById("member-conditions").value),
+        medications: split(document.getElementById("member-meds").value),
+        allergies: split(document.getElementById("member-allergies").value),
+        doctor_name: document.getElementById("member-doctor-name").value.trim(),
+        doctor_phone: document.getElementById("member-doctor-phone").value.trim(),
+        devices: split(document.getElementById("member-devices").value),
+        ha_person_entity: document.getElementById("member-ha-person").value.trim(),
+        ha_presence_entity: document.getElementById("member-ha-presence").value.trim(),
+        ha_motion_entities: split(document.getElementById("member-ha-motion").value),
+        absence_threshold_minutes: parseInt(document.getElementById("member-absence-mins").value)||120,
+        check_in_interval_hours: parseInt(document.getElementById("member-checkin-hrs").value)||4,
+    };
+    if (!body.name) return showToast("Name is required","error");
+    try {
+        if (id) {
+            await apiFetch(`/api/family/members/${encodeURIComponent(id)}`, {method:"PUT", body:JSON.stringify(body)});
+        } else {
+            await apiFetch("/api/family/members", {method:"POST", body:JSON.stringify(body)});
+        }
+        showToast("Saved","success");
+        closeMemberModal();
+        loadFamilyMembers();
+    } catch(e) { showToast("Save failed","error"); }
+}
+
+async function sosMember(name, id) {
+    if (!confirm(`Send SOS emergency alert for ${name}?`)) return;
+    try {
+        await apiFetch("/api/family/sos", {method:"POST", body:JSON.stringify({member_name:name, location_hint:"dashboard"})});
+        showToast("🚨 Emergency alert sent","error");
+    } catch(e) { showToast("SOS failed","error"); }
+}
+
+async function deleteMember(id, name) {
+    if (!confirm(`Delete ${name} from family profiles? This cannot be undone.`)) return;
+    try {
+        await apiFetch(`/api/family/members/${encodeURIComponent(id)}`, {method:"DELETE"});
+        showToast(`${name} removed`, "success");
+        loadFamilyMembers();
+    } catch(e) { showToast("Delete failed: "+e.message,"error"); }
+}
+
+async function loadPendingRuleApprovals() {
+    const el = document.getElementById("pending-rule-approvals");
+    if (!el) return;
+    try {
+        const d = await apiFetch("/api/family/pending-approvals");
+        const items = d.pending || [];
+        if (!items.length) { el.innerHTML = `<p class="text-zinc-500 text-sm">No pending rule approvals.</p>`; return; }
+        el.innerHTML = items.map(p => `
+            <div class="flex items-center justify-between bg-zinc-800 rounded-2xl px-4 py-3 gap-4">
+                <div class="flex-1 min-w-0">
+                    <div class="font-medium text-sm truncate">${escapeHtml(p.rule_name||p.approval_id||"Rule")}</div>
+                    <div class="text-xs text-zinc-500 mt-0.5 truncate">Action: ${escapeHtml(JSON.stringify(p.action||{}))}</div>
+                </div>
+                <div class="flex gap-2 flex-shrink-0">
+                    <button onclick="decideRuleApproval('${escapeHtml(p.approval_id)}',true)" class="bg-emerald-700 hover:bg-emerald-600 px-3 py-1 rounded-xl text-xs font-medium">Approve</button>
+                    <button onclick="decideRuleApproval('${escapeHtml(p.approval_id)}',false)" class="bg-red-700 hover:bg-red-600 px-3 py-1 rounded-xl text-xs font-medium">Deny</button>
+                </div>
+            </div>`).join("");
+    } catch(e) { if(el) el.innerHTML = `<p class="text-zinc-500 text-xs">Could not load: ${escapeHtml(e.message)}</p>`; }
+}
+
+async function decideRuleApproval(approvalId, approve) {
+    try {
+        await apiFetch(`/api/family/pending-approvals/${encodeURIComponent(approvalId)}/decide`,
+            {method:"POST", body:JSON.stringify({approve})});
+        showToast(approve ? "Rule approved" : "Rule denied", "success");
+        loadPendingRuleApprovals();
+    } catch(e) { showToast("Failed: "+e.message,"error"); }
+}
+
+// ===============================================
+// Chat
+// ===============================================
+async function loadChat() {
+    const m = document.getElementById("chat-messages");
+    try {
+        const d = await apiFetch("/api/ai/history");
+        const hist = d.history || [];
+        if (!hist.length) {
+            m.innerHTML = `<div class="text-center text-zinc-500 py-12 text-sm">No conversation yet. Ask BRIXBY anything — "scan the network", "turn on the kitchen light", "add a button for movie mode", "install vlc".</div>`;
+            return;
+        }
+        m.innerHTML = hist.map(msg => renderChatMessage(msg)).join("");
+        m.scrollTop = m.scrollHeight;
+    } catch (e) {}
+}
+function renderChatMessage(msg) {
+    const isUser = msg.role !== "assistant";
+    if (isUser) {
+        return `<div class="text-right"><div class="inline-block bg-blue-600 text-white px-6 py-3 rounded-3xl rounded-tr-none max-w-lg whitespace-pre-wrap">${escapeHtml(msg.content)}</div></div>`;
+    }
+    return `<div class="text-left"><div class="inline-block bg-zinc-800 px-6 py-3 rounded-3xl rounded-tl-none max-w-lg whitespace-pre-wrap">${escapeHtml(msg.content)}</div></div>`;
+}
+
+async function sendChat() {
+    const input = document.getElementById("chat-input"); const prompt = input.value.trim(); if (!prompt) return;
+    const m = document.getElementById("chat-messages");
+    m.innerHTML += renderChatMessage({role: me.profile, content: prompt});
+    input.value = ""; m.scrollTop = m.scrollHeight;
+    const lid = "l"+Date.now();
+    m.innerHTML += `<div id="${lid}" class="text-left"><div class="inline-block bg-zinc-800 px-6 py-3 rounded-3xl rounded-tl-none text-zinc-400"><i class="fas fa-spinner fa-spin"></i></div></div>`;
+    m.scrollTop = m.scrollHeight;
+    try {
+        const r = await apiFetch("/api/ai/chat",{method:"POST",body:JSON.stringify({prompt, profile: me ? me.profile : "admin"})});
+        document.getElementById(lid)?.remove();
+        let extra = "";
+        if (r.action) extra = `<div class="text-xs text-zinc-500 mt-2">Action: ${escapeHtml(r.action)}${r.target?" → "+escapeHtml(r.target):""}</div>`;
+        if (r.side_effects && r.side_effects.length) {
+            const se = r.side_effects[0];
+            if (se.task_id) extra += `<div class="text-xs text-amber-400 mt-1"><i class="fas fa-hourglass-half mr-1"></i>Task <a href="#" onclick="openTaskDrawer('${escapeHtml(se.task_id)}'); return false;" class="underline">${escapeHtml(se.task_id.slice(0,8))}</a> queued — approve on Tasks page</div>`;
+            if (se.task && se.result && se.result.extension) {
+                extra += `<div class="text-xs text-emerald-400 mt-1"><i class="fas fa-sparkles mr-1"></i>Added dashboard item: <b>${escapeHtml(se.result.extension.title)}</b></div>`;
+                loadExtensions();
+            }
+        }
+        m.innerHTML += `<div class="text-left"><div class="inline-block bg-zinc-800 px-6 py-3 rounded-3xl rounded-tl-none max-w-lg whitespace-pre-wrap">${escapeHtml(r.response||"(no response)")}${extra}</div></div>`;
+        m.scrollTop = m.scrollHeight;
+        pollTaskBadge();
+    } catch (e) { document.getElementById(lid)?.remove(); showToast("Chat failed","error"); }
+}
+function toggleMic() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return showToast("Web Speech API not supported","error");
+    if (!recognition) {
+        recognition = new SR(); recognition.continuous = false; recognition.interimResults = false;
+        recognition.onresult = ev => { document.getElementById("chat-input").value = ev.results[0][0].transcript; sendChat(); };
+        recognition.onerror = ev => showToast("Mic error: "+ev.error,"error");
+        recognition.onend   = () => { listening = false; updateMicBtn(); };
+    }
+    if (listening) { recognition.stop(); listening = false; } else { recognition.start(); listening = true; }
+    updateMicBtn();
+}
+function updateMicBtn() {
+    const b = document.getElementById("mic-btn");
+    b.className = listening ? "bg-red-600 hover:bg-red-700 w-14 rounded-3xl flex items-center justify-center text-lg" : "bg-zinc-800 hover:bg-zinc-700 w-14 rounded-3xl flex items-center justify-center text-lg";
+    b.innerHTML = listening ? '<i class="fas fa-stop"></i>' : '<i class="fas fa-microphone"></i>';
+}
+
+// ===============================================
+// Voice (engine + voice picker)
+// ===============================================
+async function loadVoice() {
+    loadSpeakers();
+    try {
+        engineCache = await apiFetch("/api/voice/engines");
+        const engineSel = document.getElementById("voice-engine-select");
+        engineSel.innerHTML = engineCache.engines.map(e =>
+            `<option value="${escapeHtml(e.id)}" ${!e.available?"data-unavailable='1'":""}>${escapeHtml(e.name)}${!e.available?" (not installed)":""} · ${e.voices.length} voices</option>`
+        ).join("");
+        engineSel.value = engineCache.current.engine;
+        onEngineChange();
+        document.getElementById("voice-current").innerHTML =
+            `Engine: <b class="text-emerald-400">${escapeHtml(engineCache.current.engine)}</b> · Voice: <b>${escapeHtml(engineCache.current.voice_id || "(default)")}</b>`;
+    } catch (e) { showToast("Could not load voice engines","error"); }
+    loadStt();
+}
+
+// --- STT / wake-word ---
+let sttCache = null;
+async function loadStt() {
+    try {
+        sttCache = await apiFetch("/api/voice/stt/engines");
+        const sel = document.getElementById("stt-engine-select");
+        sel.innerHTML = sttCache.engines.map(e =>
+            `<option value="${escapeHtml(e.id)}">${escapeHtml(e.name)}${!e.available?" (not installed)":""}</option>`
+        ).join("");
+        sel.value = sttCache.current.engine || sttCache.engines[0].id;
+        document.getElementById("stt-wake-word").value = sttCache.current.wake_word || "brixby";
+        onSttEngineChange();
+    } catch (e) {}
+}
+function onSttEngineChange() {
+    if (!sttCache) return;
+    const eng = sttCache.engines.find(e => e.id === document.getElementById("stt-engine-select").value);
+    const sel = document.getElementById("stt-model-select");
+    if (!eng || !eng.models.length) { sel.innerHTML = `<option>(none)</option>`; return; }
+    sel.innerHTML = eng.models.map(m =>
+        `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}${m.language?" — "+escapeHtml(m.language):""}${m.size_mb?` · ${m.size_mb} MB`:""}${m.installed?' ✓':' ⬇'}</option>`
+    ).join("");
+    if (eng.id === sttCache.current.engine && sttCache.current.model_id) sel.value = sttCache.current.model_id;
+    updateSttMeta();
+    sel.onchange = updateSttMeta;
+}
+function updateSttMeta() {
+    const eng = sttCache && sttCache.engines.find(e => e.id === document.getElementById("stt-engine-select").value);
+    const mid = document.getElementById("stt-model-select").value;
+    const m = eng && eng.models.find(x => x.id === mid);
+    const meta = document.getElementById("stt-meta");
+    if (!m) { meta.textContent = ""; return; }
+    meta.innerHTML = `${escapeHtml(m.id)} — ${m.installed?'<span class="text-emerald-400">installed</span>':'<span class="text-amber-400">not downloaded</span>'}`;
+}
+async function downloadSttModel() {
+    const engine = document.getElementById("stt-engine-select").value;
+    const model_id = document.getElementById("stt-model-select").value;
+    if (!model_id) return;
+    showToast(`Downloading ${model_id}…`, "info");
+    try {
+        const r = await apiFetch("/api/voice/stt/download", {method:"POST", body:JSON.stringify({engine, model_id})});
+        if (r.ok) { showToast(r.already_installed ? "Already installed" : `Downloaded ${model_id}`, "success"); loadStt(); }
+        else showToast("Download failed: "+(r.error||"?"), "error");
+    } catch (e) { showToast("Download failed","error"); }
+}
+async function saveSttConfig() {
+    const payload = {
+        engine: document.getElementById("stt-engine-select").value,
+        model_id: document.getElementById("stt-model-select").value || null,
+        wake_word: document.getElementById("stt-wake-word").value || "brixby",
+    };
+    try { await apiFetch("/api/voice/stt/config",{method:"POST",body:JSON.stringify(payload)}); showToast("STT config saved","success"); }
+    catch (e) { showToast("Save failed","error"); }
+}
+function onEngineChange() {
+    if (!engineCache) return;
+    const eng = engineCache.engines.find(e => e.id === document.getElementById("voice-engine-select").value);
+    const voiceSel = document.getElementById("voice-voice-select");
+    if (!eng || !eng.voices.length) { voiceSel.innerHTML = `<option value="">(no voices)</option>`; return; }
+    voiceSel.innerHTML = eng.voices.map(v =>
+        `<option value="${escapeHtml(v.id)}" ${!v.installed?"data-dl='1'":""}>${escapeHtml(v.name)}${v.language?" — "+escapeHtml(v.language):""}${!v.installed?" ⬇ (download)":""}</option>`
+    ).join("");
+    if (eng.id === engineCache.current.engine && engineCache.current.voice_id) voiceSel.value = engineCache.current.voice_id;
+    updateVoiceMeta();
+    voiceSel.onchange = updateVoiceMeta;
+}
+function updateVoiceMeta() {
+    if (!engineCache) return;
+    const eng = engineCache.engines.find(e => e.id === document.getElementById("voice-engine-select").value);
+    const vid = document.getElementById("voice-voice-select").value;
+    const v = eng && eng.voices.find(x => x.id === vid);
+    const meta = document.getElementById("voice-voice-meta");
+    const dlBtn = document.querySelector('[data-testid="voice-download-btn"]');
+    if (!v) { meta.textContent = ""; dlBtn.style.display = "none"; return; }
+    meta.innerHTML = `<b>${escapeHtml(v.id)}</b> · ${escapeHtml(v.language||"-")} · ${escapeHtml(v.gender||"-")}${v.size_mb?` · ${v.size_mb} MB`:""} · ${v.installed?'<span class="text-emerald-400">installed</span>':'<span class="text-amber-400">not downloaded</span>'}`;
+    dlBtn.style.display = (eng.supports_download && !v.installed) ? "" : "none";
+}
+async function previewVoice() {
+    const engine = document.getElementById("voice-engine-select").value;
+    const voice_id = document.getElementById("voice-voice-select").value || null;
+    const text = document.getElementById("speak-input").value || "Hello, I am BRIXBY.";
+    try {
+        const res = await fetch("/api/voice/preview", {method:"POST", headers:{"Content-Type":"application/json","Authorization":`Bearer ${authToken}`}, body: JSON.stringify({engine, voice_id, text})});
+        if (!res.ok) { const err = await res.json().catch(()=>({detail:"Preview failed"})); throw new Error(err.detail); }
+        const blob = await res.blob();
+        const audio = document.getElementById("voice-preview-audio");
+        audio.src = URL.createObjectURL(blob); audio.classList.remove("hidden"); audio.play();
+    } catch (e) { showToast("Preview failed: "+e.message, "error"); }
+}
+async function downloadVoice() {
+    const voice_id = document.getElementById("voice-voice-select").value;
+    if (!voice_id) return showToast("Pick a voice first","error");
+    showToast(`Downloading ${voice_id}…`, "info");
+    try {
+        const r = await apiFetch("/api/voice/download", {method:"POST", body: JSON.stringify({voice_id})});
+        if (r.ok) { showToast(`Downloaded ${voice_id}`,"success"); await loadVoice(); }
+        else showToast("Download failed: "+(r.error||"?"),"error");
+    } catch (e) { showToast("Download failed","error"); }
+}
+async function saveVoiceConfig() {
+    const engine = document.getElementById("voice-engine-select").value;
+    const voice_id = document.getElementById("voice-voice-select").value || null;
+    try {
+        await apiFetch("/api/voice/config",{method:"POST",body:JSON.stringify({engine, voice_id})});
+        showToast("Voice config saved","success"); await loadVoice();
+    } catch (e) { showToast("Save failed","error"); }
+}
+async function testSpeak() {
+    const text = document.getElementById("speak-input").value.trim(); if (!text) return;
+    try {
+        const r = await apiFetch("/api/voice/speak",{method:"POST",body:JSON.stringify({text})});
+        if (r.ok) showToast("Speaking…","success"); else showToast(r.error||"TTS unavailable","error");
+    } catch (e) { showToast("Speak failed","error"); }
+}
+
+// ===============================================
+// Profiles & Permissions
+// ===============================================
+async function loadProfiles() {
+    try {
+        const data = await apiFetch("/api/admin/profiles");
+        const profiles = data.profiles || {};
+        const allCaps = Object.keys(profiles.admin?.capabilities || {});
+        const ADMIN_ONLY = new Set(["manage_profiles","shutdown_services","backup_restore","configure_integrations"]);
+        let html = `<div class="col-head">Capability</div><div class="col-head">Admin</div><div class="col-head">Mod</div><div class="col-head">Limited</div>`;
+        for (const cap of allCaps) {
+            const label = cap.replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()) + (ADMIN_ONLY.has(cap) ? ' <span class="text-amber-400" title="Admin only">⚡</span>' : "");
+            const row = `<div class="row-label">${label}</div>` +
+                ["admin","mod","limited"].map(p => {
+                    const on = !!profiles[p].capabilities[cap];
+                    const locked = (p === "admin") || (ADMIN_ONLY.has(cap) && p !== "admin");
+                    return `<div><input type="checkbox" data-profile="${p}" data-cap="${cap}" ${on?"checked":""} ${locked?"disabled":""}></div>`;
+                }).join("");
+            html += row;
+        }
+        document.getElementById("profiles-grid").innerHTML = html;
+    } catch (e) { showToast("Could not load profiles (admin only)","error"); }
+}
+async function saveProfiles() {
+    const byProfile = { mod: {}, limited: {} };
+    document.querySelectorAll('[data-profile][data-cap]').forEach(el => {
+        if (el.disabled) return;
+        byProfile[el.dataset.profile][el.dataset.cap] = el.checked;
+    });
+    try {
+        await apiFetch("/api/admin/profiles",{method:"POST",body:JSON.stringify({profile:"mod", capabilities:byProfile.mod})});
+        await apiFetch("/api/admin/profiles",{method:"POST",body:JSON.stringify({profile:"limited", capabilities:byProfile.limited})});
+        showToast("Permissions saved","success"); loadProfiles();
+    } catch (e) { showToast("Save failed","error"); }
+}
+
+// ===============================================
+// Cameras / DeepCamera
+// ===============================================
+
+async function loadCameras() {
+    await Promise.all([loadCameraGrid(), loadDeepCameraStatus(), loadDetections()]);
+}
+
+async function loadCameraGrid() {
+    const el = document.getElementById("cameras-grid");
+    if (!el) return;
+    try {
+        const d = await apiFetch("/api/cameras");
+        const cameras = d.cameras || [];
+        if (!cameras.length) {
+            el.innerHTML = `<div class="col-span-full bg-zinc-900 border border-zinc-800 rounded-3xl p-8 text-center">
+                <i class="fas fa-camera text-4xl text-zinc-600 mb-3 block"></i>
+                <p class="text-zinc-400 mb-3">No cameras configured yet.</p>
+                <button onclick="openCameraModal()" class="bg-cyan-600 hover:bg-cyan-700 px-5 py-2 rounded-2xl text-sm">Add your first camera</button>
+            </div>`;
+            return;
+        }
+        el.innerHTML = cameras.map(c => renderCameraCard(c)).join("");
+    } catch(e) { if(el) el.innerHTML = `<p class="text-zinc-500 col-span-full">${escapeHtml(e.message)}</p>`; }
+}
+
+function renderCameraCard(c) {
+    const snapUrl = `/api/cameras/${encodeURIComponent(c.id)}/snapshot?t=${Date.now()}`;
+    const lastDet = c.last_detection_ts
+        ? `<span class="text-zinc-500 text-xs">Last seen: ${new Date(c.last_detection_ts*1000).toLocaleTimeString()}</span>`
+        : `<span class="text-zinc-600 text-xs">No detections yet</span>`;
+    const classes = (c.last_classes||[]).slice(0,5).map(cl =>
+        `<span class="bg-zinc-800 text-zinc-300 text-xs px-2 py-0.5 rounded-lg">${escapeHtml(cl)}</span>`
+    ).join(" ");
+    const badge = c.enabled
+        ? `<span class="text-xs text-emerald-400"><i class="fas fa-circle text-[8px] mr-1"></i>Active</span>`
+        : `<span class="text-xs text-zinc-500"><i class="fas fa-circle text-[8px] mr-1"></i>Disabled</span>`;
+    return `<div class="bg-zinc-900 border border-zinc-800 rounded-3xl overflow-hidden">
+        <div class="relative bg-zinc-950 aspect-video flex items-center justify-center group">
+            <img src="${escapeHtml(snapUrl)}" alt="snapshot"
+                 class="w-full h-full object-cover"
+                 onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+            <div class="hidden absolute inset-0 items-center justify-center text-zinc-600 flex-col gap-2">
+                <i class="fas fa-camera-slash text-3xl"></i>
+                <span class="text-xs">No snapshot</span>
+            </div>
+            <button onclick="analyzeCamera('${escapeHtml(c.id)}')" title="Analyze now"
+                class="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/70 hover:bg-cyan-700 px-3 py-1.5 rounded-xl text-xs font-medium">
+                <i class="fas fa-brain mr-1"></i>Analyze
+            </button>
+        </div>
+        <div class="p-4">
+            <div class="flex items-start justify-between mb-2">
+                <div>
+                    <div class="font-semibold">${escapeHtml(c.name||c.id)}</div>
+                    <div class="text-xs text-zinc-500 mt-0.5">${escapeHtml(c.source==="ha"?c.entity_id||"":c.rtsp_url||"")} ${badge}</div>
+                </div>
+                <div class="flex gap-1.5">
+                    <button onclick="editCamera('${escapeHtml(c.id)}')" class="bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 rounded-xl text-xs">Edit</button>
+                    <button onclick="deleteCamera('${escapeHtml(c.id)}','${escapeHtml(c.name||"")}') "class="bg-zinc-800 hover:bg-red-800 px-2.5 py-1 rounded-xl text-xs text-zinc-400 hover:text-white">✕</button>
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-1 mt-2">${classes || lastDet}</div>
+        </div>
+    </div>`;
+}
+
+async function analyzeCamera(id) {
+    showToast("Analyzing…","success");
+    try {
+        const d = await apiFetch(`/api/cameras/${encodeURIComponent(id)}/analyze`, {method:"POST"});
+        const objs = (d.objects||[]).map(o => `${o.class} (${Math.round(o.confidence*100)}%)`).join(", ");
+        showToast(objs ? `Detected: ${objs}` : "No objects detected","success");
+        loadCameraGrid();
+        loadDetections();
+    } catch(e) { showToast("Analysis failed: "+e.message,"error"); }
+}
+
+async function loadDetections() {
+    const el = document.getElementById("detections-feed");
+    if (!el) return;
+    try {
+        const d = await apiFetch("/api/cameras/detections/recent?limit=50");
+        const dets = d.detections || [];
+        if (!dets.length) { el.innerHTML = `<p class="text-zinc-500 text-sm">No detections recorded yet.</p>`; return; }
+        el.innerHTML = dets.map(det => {
+            const objs = (det.objects||[]).map(o =>
+                `<span class="bg-zinc-800 text-xs px-1.5 py-0.5 rounded">${escapeHtml(o.class)}</span>`
+            ).join(" ");
+            return `<div class="flex items-center gap-3 text-sm border-b border-zinc-800 pb-2">
+                <span class="text-zinc-600 text-xs w-20 flex-shrink-0">${new Date(det.ts*1000).toLocaleTimeString()}</span>
+                <span class="text-zinc-400 flex-shrink-0">${escapeHtml(det.camera_name||det.camera_id)}</span>
+                <div class="flex flex-wrap gap-1">${objs}</div>
+            </div>`;
+        }).join("");
+    } catch(e) { if(el) el.textContent = "Could not load: "+e.message; }
+}
+
+async function loadDeepCameraStatus() {
+    try {
+        const s = await apiFetch("/api/cameras/deepcamera/status");
+        document.getElementById("dc-skill-path").value = s.skill_path || "";
+        document.getElementById("dc-device").value = s.device || "auto";
+        document.getElementById("dc-model-size").value = s.model_size || "nano";
+        document.getElementById("dc-interval").value = s.scan_interval_s || 5;
+        document.getElementById("dc-enabled").checked = !!s.enabled;
+        const el = document.getElementById("dc-status");
+        if (s.skill_running) {
+            el.innerHTML = `<span class="text-emerald-400"><i class="fas fa-circle text-[8px] mr-1"></i>Skill running (PID ${s.skill_pid}) · ${s.frames_processed} frames processed</span>`;
+        } else if (s.enabled) {
+            el.innerHTML = `<span class="text-amber-400"><i class="fas fa-circle text-[8px] mr-1"></i>Enabled but skill not running — check skill path and dependencies</span>`;
+        } else {
+            el.innerHTML = `<span class="text-zinc-500">Detection disabled</span>`;
+        }
+    } catch(e) {}
+}
+
+async function saveDeepCameraConfig() {
+    const body = {
+        enabled: document.getElementById("dc-enabled").checked,
+        skill_path: document.getElementById("dc-skill-path").value.trim(),
+        device: document.getElementById("dc-device").value,
+        model_size: document.getElementById("dc-model-size").value,
+        scan_interval_s: parseInt(document.getElementById("dc-interval").value)||5,
+    };
+    try {
+        await apiFetch("/api/cameras/deepcamera/config", {method:"POST", body:JSON.stringify(body)});
+        showToast("DeepCamera config saved","success");
+        loadDeepCameraStatus();
+    } catch(e) { showToast("Save failed: "+e.message,"error"); }
+}
+
+async function testDeepCamera() {
+    const body = {
+        enabled: true,
+        skill_path: document.getElementById("dc-skill-path").value.trim(),
+        device: document.getElementById("dc-device").value,
+        model_size: document.getElementById("dc-model-size").value,
+        scan_interval_s: 5,
+    };
+    const el = document.getElementById("dc-status");
+    el.innerHTML = `<span class="text-zinc-400"><i class="fas fa-spinner fa-spin mr-1"></i>Testing skill path…</span>`;
+    try {
+        const d = await apiFetch("/api/cameras/deepcamera/test", {method:"POST", body:JSON.stringify(body)});
+        if (d.ok) {
+            el.innerHTML = `<span class="text-emerald-400"><i class="fas fa-check mr-1"></i>Skill found and started OK — ${escapeHtml(d.script||"")}</span>`;
+        } else {
+            el.innerHTML = `<span class="text-red-400"><i class="fas fa-xmark mr-1"></i>${escapeHtml(d.error||"Test failed")}</span>`;
+        }
+    } catch(e) { el.innerHTML = `<span class="text-red-400">${escapeHtml(e.message)}</span>`; }
+}
+
+// Camera modal
+function openCameraModal() {
+    document.getElementById("camera-id").value = "";
+    document.getElementById("camera-modal-title").textContent = "Add Camera";
+    document.getElementById("camera-name").value = "";
+    document.getElementById("camera-source").value = "ha";
+    document.getElementById("camera-entity-id").value = "";
+    document.getElementById("camera-rtsp-url").value = "";
+    document.getElementById("camera-person-cooldown").value = "300";
+    document.getElementById("camera-fall-window").value = "120";
+    document.getElementById("camera-detect-enabled").checked = true;
+    document.getElementById("camera-alert-person").checked = true;
+    document.getElementById("camera-alert-fall").checked = true;
+    onCameraSourceChange();
+    document.getElementById("camera-modal").classList.remove("hidden");
+}
+
+async function editCamera(id) {
+    try {
+        const d = await apiFetch("/api/cameras");
+        const c = (d.cameras||[]).find(x => x.id === id);
+        if (!c) return;
+        document.getElementById("camera-id").value = c.id;
+        document.getElementById("camera-modal-title").textContent = "Edit Camera";
+        document.getElementById("camera-name").value = c.name||"";
+        document.getElementById("camera-source").value = c.source||"ha";
+        document.getElementById("camera-entity-id").value = c.entity_id||"";
+        document.getElementById("camera-rtsp-url").value = c.rtsp_url||"";
+        document.getElementById("camera-person-cooldown").value = c.person_alert_cooldown_s||300;
+        document.getElementById("camera-fall-window").value = c.fall_window_s||120;
+        document.getElementById("camera-detect-enabled").checked = !!c.detect_enabled;
+        document.getElementById("camera-alert-person").checked = !!(c.alerts||{}).person;
+        document.getElementById("camera-alert-fall").checked = !!(c.alerts||{}).fall;
+        onCameraSourceChange();
+        document.getElementById("camera-modal").classList.remove("hidden");
+    } catch(e) { showToast("Load failed","error"); }
+}
+
+function closeCameraModal() { document.getElementById("camera-modal").classList.add("hidden"); }
+
+function onCameraSourceChange() {
+    const src = document.getElementById("camera-source").value;
+    document.getElementById("camera-ha-field").classList.toggle("hidden", src !== "ha");
+    document.getElementById("camera-rtsp-field").classList.toggle("hidden", src !== "rtsp");
+}
+
+async function saveCamera() {
+    const id = document.getElementById("camera-id").value;
+    const body = {
+        name: document.getElementById("camera-name").value.trim(),
+        source: document.getElementById("camera-source").value,
+        entity_id: document.getElementById("camera-entity-id").value.trim(),
+        rtsp_url: document.getElementById("camera-rtsp-url").value.trim(),
+        person_alert_cooldown_s: parseInt(document.getElementById("camera-person-cooldown").value)||300,
+        fall_window_s: parseInt(document.getElementById("camera-fall-window").value)||120,
+        detect_enabled: document.getElementById("camera-detect-enabled").checked,
+        alerts: {
+            person: document.getElementById("camera-alert-person").checked,
+            fall: document.getElementById("camera-alert-fall").checked,
+        },
+    };
+    if (!body.name) { showToast("Name required","error"); return; }
+    try {
+        if (id) {
+            await apiFetch(`/api/cameras/${encodeURIComponent(id)}`, {method:"PUT", body:JSON.stringify(body)});
+        } else {
+            await apiFetch("/api/cameras", {method:"POST", body:JSON.stringify(body)});
+        }
+        showToast("Camera saved","success");
+        closeCameraModal();
+        loadCameraGrid();
+    } catch(e) { showToast("Save failed: "+e.message,"error"); }
+}
+
+async function deleteCamera(id, name) {
+    if (!confirm(`Remove camera "${name}"?`)) return;
+    try {
+        await apiFetch(`/api/cameras/${encodeURIComponent(id)}`, {method:"DELETE"});
+        showToast("Camera removed","success"); loadCameraGrid();
+    } catch(e) { showToast("Delete failed","error"); }
+}
+
+// ===============================================
+// Voice Training / Speaker Recognition
+// ===============================================
+
+let _enrollSpeakerId = null;
+let _enrollSampleCount = 0;
+let _enrollMinSamples = 3;
+let _mediaRecorder = null;
+let _audioChunks = [];
+
+async function loadSpeakers() {
+    const el = document.getElementById("speakers-list");
+    if (!el) return;
+    try {
+        const d = await apiFetch("/api/voice/speakers");
+        const speakers = d.speakers || [];
+        if (!speakers.length) {
+            el.innerHTML = `<p class="text-zinc-500 text-sm">No speakers enrolled yet. Click <b>Enroll Speaker</b> to teach BRIXBY to recognise a voice.</p>`;
+            return;
+        }
+        const profileBadge = p => ({
+            admin: `<span class="text-amber-400 text-xs">admin</span>`,
+            mod:   `<span class="text-blue-400 text-xs">mod</span>`,
+            limited: `<span class="text-zinc-400 text-xs">limited</span>`,
+        }[p] || `<span class="text-zinc-500 text-xs">${escapeHtml(p)}</span>`);
+        el.innerHTML = speakers.map(s => `
+            <div class="flex items-center justify-between bg-zinc-800 rounded-2xl px-4 py-3">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-user-circle text-violet-400 text-xl"></i>
+                    <div>
+                        <div class="font-medium text-sm">${escapeHtml(s.name||"?")}</div>
+                        <div class="text-xs text-zinc-500 mt-0.5">
+                            ${profileBadge(s.profile)} &nbsp;·&nbsp;
+                            ${s.enrolled
+                                ? `<span class="text-emerald-400">enrolled</span> (${s.sample_count} samples)`
+                                : `<span class="text-amber-400">training</span> — ${s.sample_count}/${_enrollMinSamples} samples`}
+                        </div>
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    ${!s.enrolled ? `<button onclick="resumeEnroll('${escapeHtml(s.id)}','${escapeHtml(s.name||"")}',${s.sample_count})" class="bg-violet-700 hover:bg-violet-600 px-3 py-1 rounded-xl text-xs">Continue</button>` : ""}
+                    <button onclick="deleteSpeaker('${escapeHtml(s.id)}','${escapeHtml(s.name||"")}')" class="bg-zinc-700 hover:bg-red-700 px-3 py-1 rounded-xl text-xs text-zinc-400 hover:text-white">✕</button>
+                </div>
+            </div>`).join("");
+    } catch(e) { el.innerHTML = `<p class="text-zinc-500 text-sm">Could not load speakers: ${escapeHtml(e.message)}</p>`; }
+}
+
+async function openEnrollModal() {
+    _enrollSpeakerId = null;
+    _enrollSampleCount = 0;
+    document.getElementById("enroll-name").value = "";
+    document.getElementById("enroll-profile").value = "mod";
+    document.getElementById("enroll-step-1").classList.remove("hidden");
+    document.getElementById("enroll-step-2").classList.add("hidden");
+    // Populate family member dropdown.
+    const sel = document.getElementById("enroll-family-member");
+    sel.innerHTML = `<option value="">— none —</option>`;
+    try {
+        const d = await apiFetch("/api/family/members");
+        (d.members||[]).forEach(m => {
+            const o = document.createElement("option");
+            o.value = m.id; o.textContent = m.name;
+            sel.appendChild(o);
+        });
+    } catch {}
+    document.getElementById("enroll-modal").classList.remove("hidden");
+}
+
+function closeEnrollModal() {
+    if (_mediaRecorder && _mediaRecorder.state !== "inactive") _mediaRecorder.stop();
+    _mediaRecorder = null; _audioChunks = [];
+    document.getElementById("enroll-modal").classList.add("hidden");
+    loadSpeakers();
+}
+
+async function startEnrollment() {
+    const name = document.getElementById("enroll-name").value.trim();
+    const profile = document.getElementById("enroll-profile").value;
+    const familyMemberId = document.getElementById("enroll-family-member").value;
+    if (!name) { showToast("Name required","error"); return; }
+    try {
+        const d = await apiFetch("/api/voice/speakers", {method:"POST",
+            body: JSON.stringify({name, profile, family_member_id: familyMemberId})});
+        _enrollSpeakerId = d.speaker.id;
+        _enrollSampleCount = 0;
+        document.getElementById("enroll-display-name").textContent = name;
+        _updateEnrollUI();
+        document.getElementById("enroll-step-1").classList.add("hidden");
+        document.getElementById("enroll-step-2").classList.remove("hidden");
+        document.getElementById("enroll-complete").classList.add("hidden");
+    } catch(e) { showToast("Failed to create speaker: "+e.message,"error"); }
+}
+
+function resumeEnroll(id, name, sampleCount) {
+    _enrollSpeakerId = id;
+    _enrollSampleCount = sampleCount;
+    document.getElementById("enroll-display-name").textContent = name;
+    document.getElementById("enroll-step-1").classList.add("hidden");
+    document.getElementById("enroll-step-2").classList.remove("hidden");
+    document.getElementById("enroll-complete").classList.add("hidden");
+    _updateEnrollUI();
+    document.getElementById("enroll-modal").classList.remove("hidden");
+}
+
+function _updateEnrollUI() {
+    const needed = Math.max(0, _enrollMinSamples - _enrollSampleCount);
+    document.getElementById("enroll-needed").textContent = needed;
+    document.getElementById("enroll-sample-num").textContent = _enrollSampleCount + 1;
+    const statusEl = document.getElementById("enroll-sample-status");
+    let html = "";
+    for (let i = 0; i < _enrollMinSamples; i++) {
+        html += i < _enrollSampleCount
+            ? `<div class="text-xs text-emerald-400"><i class="fas fa-check mr-1"></i>Sample ${i+1} recorded</div>`
+            : `<div class="text-xs text-zinc-600"><i class="fas fa-circle mr-1"></i>Sample ${i+1}</div>`;
+    }
+    statusEl.innerHTML = html;
+}
+
+async function recordSample() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast("Microphone access not available in this browser/context","error"); return;
+    }
+    const btn = document.getElementById("enroll-record-btn");
+    const statusEl = document.getElementById("enroll-recording-status");
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio: true, video: false});
+        _audioChunks = [];
+        const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+            ? "audio/webm;codecs=opus" : "audio/webm";
+        _mediaRecorder = new MediaRecorder(stream, {mimeType});
+        _mediaRecorder.ondataavailable = e => { if (e.data.size > 0) _audioChunks.push(e.data); };
+        _mediaRecorder.onstop = async () => {
+            stream.getTracks().forEach(t => t.stop());
+            const blob = new Blob(_audioChunks, {type: mimeType});
+            statusEl.textContent = "Uploading…";
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/voice/speakers/${_enrollSpeakerId}/sample`, {
+                    method: "POST",
+                    headers: {Authorization: `Bearer ${localStorage.getItem("brixby_token")||""}`},
+                    body: blob,
+                });
+                const data = await res.json();
+                if (!data.ok) throw new Error(data.error || "Upload failed");
+                _enrollSampleCount = data.sample_count;
+                _updateEnrollUI();
+                if (data.enrolled) {
+                    showToast("Speaker enrolled!","success");
+                    document.getElementById("enroll-record-area").classList.add("hidden");
+                    document.getElementById("enroll-complete").classList.remove("hidden");
+                } else {
+                    statusEl.textContent = `Sample ${_enrollSampleCount} saved. ${data.samples_needed} more needed.`;
+                }
+            } catch(e) { showToast("Sample upload failed: "+e.message,"error"); statusEl.textContent = ""; }
+            btn.disabled = false;
+        };
+        btn.textContent = ""; btn.innerHTML = `<i class="fas fa-stop text-red-400 mr-2"></i>Stop Recording`;
+        statusEl.textContent = "Recording… speak clearly for 2–5 seconds.";
+        _mediaRecorder.start();
+        setTimeout(() => { if (_mediaRecorder && _mediaRecorder.state === "recording") _mediaRecorder.stop(); }, 5000);
+    } catch(e) {
+        showToast("Microphone error: "+e.message,"error");
+        btn.innerHTML = `<i class="fas fa-circle text-red-400 mr-2"></i>Record Sample ${_enrollSampleCount+1}`;
+    }
+}
+
+async function deleteSpeaker(id, name) {
+    if (!confirm(`Delete speaker profile for ${name}? Their voice data will be erased.`)) return;
+    try {
+        await apiFetch(`/api/voice/speakers/${encodeURIComponent(id)}`, {method:"DELETE"});
+        showToast(`${name} removed`,"success"); loadSpeakers();
+    } catch(e) { showToast("Delete failed: "+e.message,"error"); }
+}
+
+// ===============================================
+// Settings
+// ===============================================
+async function loadSettings() {
+    try {
+        const s = await apiFetch("/api/admin/status");
+        document.getElementById("ollama-model").placeholder = s.model || "llama3.2:3b";
+    } catch (e) {}
+    refreshModels(); refreshWebhookInfo(); refreshDbHealth(); loadHaMap();
+}
+
+async function refreshDbHealth() {
+    const si = document.getElementById("storage-info");
+    try {
+        const h = await apiFetch("/api/admin/db/health");
+        if (!h.ok) { si.innerHTML = `<span class="text-red-400">❌ DB unreachable:</span> ${escapeHtml(h.error || "?")}`; return; }
+        const bytes = (n) => {
+            if (!n) return "0 B";
+            const u = ["B","KB","MB","GB"]; let i = 0;
+            while (n >= 1024 && i < u.length-1) { n /= 1024; i++; }
+            return `${n.toFixed(1)} ${u[i]}`;
+        };
+        const collRows = Object.entries(h.per_collection || {}).map(([n,info]) =>
+            `<tr><td class="pr-4 text-zinc-500">${escapeHtml(n)}</td><td class="pr-4">${escapeHtml(info.count ?? "?")} docs</td><td>${escapeHtml(info.indexes ?? "?")} indexes</td></tr>`
+        ).join("");
+        const schema = h.state_ok && h.state_ok.ok
+            ? `<span class="text-emerald-400">schema ok</span> · token <b>${h.state_ok.has_admin_token?"set":"missing"}</b>`
+            : `<span class="text-red-400">schema issue: ${escapeHtml((h.state_ok||{}).error || "missing fields")}</span>`;
+        si.innerHTML = `
+            <div class="flex flex-wrap gap-x-6 gap-y-1 mb-3">
+                <span>backend: <b class="text-emerald-400">mongodb ${escapeHtml(h.mongo_version || "")}</b></span>
+                <span>db: <b>${escapeHtml(h.db_name)}</b></span>
+                <span>objects: <b>${h.objects}</b></span>
+                <span>data: <b>${bytes(h.data_size_bytes)}</b></span>
+                <span>storage: <b>${bytes(h.storage_size_bytes)}</b></span>
+                <span>indexes: <b>${bytes(h.index_size_bytes)}</b></span>
+                <span>${schema}</span>
+            </div>
+            <table class="mono text-xs"><tbody>${collRows}</tbody></table>
+            <div class="mt-3 text-zinc-500">Snapshots: ${(h.snapshots || []).join(", ") || "none yet"}</div>`;
+    } catch (e) { si.textContent = "Could not load DB health: " + e.message; }
+}
+
+function _showDbResult(obj) {
+    const pre = document.getElementById("db-result");
+    pre.textContent = JSON.stringify(obj, null, 2);
+    pre.classList.remove("hidden");
+}
+async function dbValidate(full) {
+    showToast(full ? "Running full validate (this locks collections briefly)…" : "Running quick validate…", "info");
+    try {
+        const r = await apiFetch(`/api/admin/db/validate?full=${full}`,{method:"POST"});
+        _showDbResult(r);
+        showToast(r.ok ? "DB valid ✓" : "DB integrity issues — see details", r.ok?"success":"error");
+    } catch (e) { showToast("Validate failed","error"); }
+}
+async function dbBackup() {
+    showToast("Snapshotting…", "info");
+    try { const r = await apiFetch("/api/admin/db/backup",{method:"POST"}); _showDbResult(r); showToast(r.ok?"Snapshot saved":"Snapshot failed", r.ok?"success":"error"); refreshDbHealth(); }
+    catch (e) { showToast("Backup failed","error"); }
+}
+async function dbRepair() {
+    if (!confirm("Repair will snapshot current DB then re-insert every document. Proceed?")) return;
+    try { const r = await apiFetch("/api/admin/db/repair",{method:"POST"}); _showDbResult(r); showToast(r.ok?"Repair complete":"Repair failed", r.ok?"success":"error"); refreshDbHealth(); }
+    catch (e) { showToast("Repair failed","error"); }
+}
+async function refreshModels() {
+    const sel = document.getElementById("ollama-model-select"); const st = document.getElementById("ollama-status"); const url = document.getElementById("ollama-url");
+    sel.innerHTML = `<option>— loading —</option>`; st.textContent = "";
+    try {
+        const d = await apiFetch("/api/admin/models");
+        if (!url.value) url.placeholder = d.ollama_url || "http://localhost:11434";
+        if (!d.connected) { sel.innerHTML = `<option>— Ollama offline —</option>`; st.textContent = `Ollama at ${d.ollama_url} is offline. Run: ollama serve`; st.className = "text-xs text-amber-400 mb-4"; return; }
+        const models = d.models || [];
+        if (!models.length) { sel.innerHTML = `<option>— no models —</option>`; st.textContent = `Connected, no models yet. Try: ollama pull llama3.2:3b`; st.className = "text-xs text-amber-400 mb-4"; return; }
+        sel.innerHTML = models.map(m => `<option value="${escapeHtml(m)}" ${m===d.current_model?"selected":""}>${escapeHtml(m)}</option>`).join("");
+        st.textContent = `Connected · ${models.length} model${models.length===1?"":"s"} · active: ${d.current_model||"(none)"}`;
+        st.className = "text-xs text-emerald-400 mb-4";
+        sel.onchange = () => { document.getElementById("ollama-model").value = sel.value; };
+    } catch (e) { sel.innerHTML = `<option>— failed —</option>`; st.textContent = "Could not load models"; st.className = "text-xs text-red-400 mb-4"; }
+}
+async function refreshWebhookInfo() {
+    try {
+        const d = await apiFetch("/api/admin/ha/webhook-info");
+        document.getElementById("ha-webhook-token").textContent = d.webhook_token || "—";
+        const snippet = `rest_command:
+  brixby_chat:
+    url: "http://YOUR-BRIXBY-HOST:8000/api/ha/webhook/command"
+    method: POST
+    headers:
+      X-Brixby-Token: "${d.webhook_token}"
+      Content-Type: application/json
+    payload: '{"prompt": "{{ prompt }}"}'
+
+  brixby_scan:
+    url: "http://YOUR-BRIXBY-HOST:8000/api/ha/webhook/scan"
+    method: POST
+    headers:
+      X-Brixby-Token: "${d.webhook_token}"`;
+        document.getElementById("ha-webhook-snippet").textContent = snippet;
+    } catch (e) {}
+}
+async function rotateWebhookToken() {
+    if (!confirm("Rotate webhook token? HA automations using the old token will stop working until updated.")) return;
+    try {
+        const r = await apiFetch("/api/admin/rotate/webhook-token",{method:"POST"});
+        showSecrets([{ label: "New HA webhook token", value: r.ha_webhook_token }]);
+        refreshWebhookInfo();
+    } catch (e) { showToast("Rotate failed","error"); }
+}
+async function rotateModToken() {
+    if (!confirm("Rotate mod token? Any signed-in mods will be logged out.")) return;
+    try {
+        const r = await apiFetch("/api/admin/rotate/mod-token",{method:"POST"});
+        showSecrets([{ label: "New mod token (share with mods)", value: r.mod_token }]);
+    } catch (e) { showToast("Rotate failed","error"); }
+}
+async function saveHA() {
+    const ha_url = document.getElementById("ha-url").value.trim(); const ha_token = document.getElementById("ha-token").value.trim();
+    if (!ha_url || !ha_token) return showToast("URL and token required","error");
+    try { await apiFetch("/api/admin/ha",{method:"POST",body:JSON.stringify({ha_url,ha_token})}); showToast("Home Assistant saved","success"); document.getElementById("ha-token").value = ""; }
+    catch (e) { showToast("Save failed","error"); }
+}
+async function saveTelegram() {
+    const token = document.getElementById("tg-token").value.trim(); const chat_id = document.getElementById("tg-chat").value.trim();
+    if (!token || !chat_id) return showToast("Token and chat ID required","error");
+    try { await apiFetch("/api/admin/telegram",{method:"POST",body:JSON.stringify({token, chat_id})}); showToast("Telegram saved","success"); }
+    catch (e) { showToast("Save failed","error"); }
+}
+async function saveEero() {
+    const email = document.getElementById("eero-email").value.trim();
+    if (!email) return showToast("Email required","error");
+    try { await apiFetch("/api/admin/eero",{method:"POST",body:JSON.stringify({email})}); showToast("Eero saved","success"); }
+    catch (e) { showToast("Save failed","error"); }
+}
+async function saveOllama() {
+    const ollama_url = document.getElementById("ollama-url").value.trim();
+    const typed = document.getElementById("ollama-model").value.trim();
+    const sel = document.getElementById("ollama-model-select");
+    const ollama_model = typed || sel.value || "";
+    const payload = {}; if (ollama_url) payload.ollama_url = ollama_url; if (ollama_model) payload.ollama_model = ollama_model;
+    if (!Object.keys(payload).length) return showToast("Pick or type a model","info");
+    try { await apiFetch("/api/admin/config",{method:"POST",body:JSON.stringify(payload)}); showToast(`Ollama saved (model: ${ollama_model||"unchanged"})`,"success"); refreshModels(); }
+    catch (e) { showToast("Save failed","error"); }
+}
+async function changeAdminToken() {
+    const t = document.getElementById("new-admin-token").value;
+    if (t.length < 8) return showToast("Token too short","error");
+    if (!confirm("Change admin token?")) return;
+    try {
+        await apiFetch("/api/admin/config",{method:"POST",body:JSON.stringify({admin_token:t})});
+        localStorage.setItem(TOKEN_KEY, t); authToken = t;
+        document.getElementById("new-admin-token").value = "";
+        showToast("Admin token changed","success");
+    } catch (e) { showToast("Change failed","error"); }
+}
+async function downloadBackup() {
+    try {
+        const data = await apiFetch("/api/admin/backup");
+        const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+        const url = URL.createObjectURL(blob); const a = document.createElement("a");
+        a.href = url; a.download = `brixby-backup-${new Date().toISOString().split("T")[0]}.json`; a.click();
+        URL.revokeObjectURL(url);
+    } catch (e) { showToast("Backup failed","error"); }
+}
+async function uploadRestore() {
+    const file = document.getElementById("restore-file").files[0]; if (!file) return;
+    if (!confirm("Restore this backup?")) return;
+    try {
+        const backup_data = JSON.parse(await file.text());
+        await apiFetch("/api/admin/restore",{method:"POST",body:JSON.stringify({backup_data})});
+        showToast("Settings restored","success");
+    } catch (e) { showToast("Restore failed: "+e.message,"error"); }
+}
+
+// ===============================================
+// Logs
+// ===============================================
+async function loadLogs() {
+    const el = document.getElementById("logs-list");
+    el.innerHTML = `<div class="text-zinc-500 p-4">Loading…</div>`;
+    try {
+        const d = await apiFetch("/api/admin/events?limit=200");
+        const rows = (d.events || []).map(e => {
+            const when = new Date(e.t * 1000).toLocaleString();
+            const det = e.details ? JSON.stringify(e.details) : "";
+            return `<div class="py-1 border-b border-zinc-800/60 last:border-0"><span class="text-zinc-500">${escapeHtml(when)}</span> <b>${escapeHtml(e.event)}</b> ${escapeHtml(det)}</div>`;
+        });
+        el.innerHTML = rows.length ? rows.join("") : `<div class="text-zinc-500 p-4">No events yet.</div>`;
+    } catch (e) { el.innerHTML = `<div class="text-red-400 p-4">Failed to load logs</div>`; }
+}
+
+// ===============================================
+// Tasks (agentic runner)
+// ===============================================
+let _taskLogTimer = null;
+let _drawerTaskId = null;
+let _drawerLastT = 0;
+
+async function loadTasks() {
+    const el = document.getElementById("tasks-list");
+    el.innerHTML = `<div class="text-zinc-500">Loading…</div>`;
+    try {
+        const d = await apiFetch("/api/tasks/");
+        const tasks = d.tasks || [];
+        if (!tasks.length) { el.innerHTML = `<div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 text-sm text-zinc-500">No tasks yet. Ask BRIXBY in chat to install something or run a command.</div>`; return; }
+        el.innerHTML = tasks.map(renderTaskRow).join("");
+    } catch (e) { el.innerHTML = `<div class="text-red-400">Failed to load tasks</div>`; }
+}
+function renderTaskRow(t) {
+    const statusColor = {
+        pending: "text-zinc-400", awaiting_approval: "text-amber-400",
+        running: "text-blue-400", waiting_input: "text-amber-400",
+        succeeded: "text-emerald-400", failed: "text-red-400",
+        cancelled: "text-zinc-500",
+    }[t.status] || "text-zinc-400";
+    const summary = (t.kind === "shell_command" ? (t.args && t.args.command) : (t.args && t.args.description || JSON.stringify(t.args))) || "";
+    const age = Math.round((Date.now()/1000 - (t.requested_at || 0)) / 60);
+    return `<div onclick="openTaskDrawer('${escapeHtml(t.id)}')" class="cursor-pointer bg-zinc-900 border border-zinc-800 hover:border-zinc-700 rounded-3xl p-5 flex justify-between items-center gap-4">
+        <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-1">
+                <span class="font-medium">${escapeHtml(t.kind)}</span>
+                <span class="${statusColor} text-xs">● ${escapeHtml(t.status)}</span>
+                <span class="text-xs text-zinc-500">${age}m ago</span>
+            </div>
+            <div class="text-sm text-zinc-400 truncate mono">${escapeHtml(summary)}</div>
+        </div>
+        <i class="fas fa-chevron-right text-zinc-600"></i>
+    </div>`;
+}
+
+async function openTaskDrawer(id) {
+    navigateTo("tasks");
+    _drawerTaskId = id; _drawerLastT = 0;
+    document.getElementById("task-drawer").classList.remove("hidden");
+    document.getElementById("drawer-id").textContent = id;
+    document.getElementById("drawer-log").textContent = "";
+    await refreshDrawer();
+    if (_taskLogTimer) clearInterval(_taskLogTimer);
+    _taskLogTimer = setInterval(refreshDrawer, 2000);
+}
+function closeTaskDrawer() {
+    document.getElementById("task-drawer").classList.add("hidden");
+    _drawerTaskId = null;
+    if (_taskLogTimer) { clearInterval(_taskLogTimer); _taskLogTimer = null; }
+    loadTasks();
+}
+async function refreshDrawer() {
+    if (!_drawerTaskId) return;
+    try {
+        const t = await apiFetch("/api/tasks/"+encodeURIComponent(_drawerTaskId));
+        document.getElementById("drawer-title").textContent = `${t.kind} · ${t.status}`;
+        const statusEl = document.getElementById("drawer-status");
+        statusEl.innerHTML = `
+            <div class="text-sm text-zinc-400">
+                Requested by <b>${escapeHtml(t.requested_by)}</b> · ${new Date((t.requested_at||0)*1000).toLocaleString()}
+                ${t.approved_by ? ` · approved by <b>${escapeHtml(t.approved_by)}</b>` : ""}
+                ${t.error ? `<div class="text-red-400 mt-2">${escapeHtml(t.error)}</div>` : ""}
+            </div>`;
+        const actions = document.getElementById("drawer-actions");
+        if (t.status === "awaiting_approval") {
+            actions.innerHTML = `
+                <button onclick="approveTask('${escapeHtml(t.id)}', true)" class="bg-emerald-600 hover:bg-emerald-700 px-5 py-3 rounded-2xl text-sm font-medium" data-testid="task-approve-btn"><i class="fas fa-check mr-1"></i>Approve</button>
+                <button onclick="approveTask('${escapeHtml(t.id)}', false)" class="bg-red-600 hover:bg-red-700 px-5 py-3 rounded-2xl text-sm font-medium" data-testid="task-deny-btn"><i class="fas fa-xmark mr-1"></i>Deny</button>`;
+        } else if (["pending","running","waiting_input"].includes(t.status)) {
+            actions.innerHTML = `<button onclick="cancelTask('${escapeHtml(t.id)}')" class="bg-zinc-800 hover:bg-zinc-700 px-4 py-2 rounded-2xl text-sm">Cancel</button>`;
+        } else {
+            actions.innerHTML = "";
+        }
+        // Tail log (delta fetch).
+        const d = await apiFetch(`/api/tasks/${encodeURIComponent(t.id)}/log?since=${_drawerLastT}`);
+        if (d.log && d.log.length) {
+            const pre = document.getElementById("drawer-log");
+            const addenda = d.log.map(e => {
+                const ts = new Date(e.t * 1000).toLocaleTimeString();
+                return `[${ts}] ${e.text}`;
+            }).join("\n") + "\n";
+            pre.textContent += addenda;
+            pre.scrollTop = pre.scrollHeight;
+            _drawerLastT = d.log[d.log.length - 1].t;
+        }
+        if (["succeeded","failed","cancelled"].includes(t.status) && _taskLogTimer) {
+            clearInterval(_taskLogTimer); _taskLogTimer = null;
+        }
+    } catch (e) {}
+}
+async function approveTask(id, approve) {
+    try { await apiFetch("/api/tasks/"+encodeURIComponent(id)+"/approve",{method:"POST",body:JSON.stringify({approve})}); showToast(approve?"Approved":"Denied","success"); refreshDrawer(); }
+    catch (e) { showToast("Failed","error"); }
+}
+async function cancelTask(id) {
+    if (!confirm("Cancel this task?")) return;
+    try { await apiFetch("/api/tasks/"+encodeURIComponent(id),{method:"DELETE"}); showToast("Cancelled","success"); closeTaskDrawer(); }
+    catch (e) { showToast("Cancel failed","error"); }
+}
+
+async function pollTaskBadge() {
+    if (!me) return;
+    try {
+        const d = await apiFetch("/api/tasks/?status=awaiting_approval");
+        const pending = (d.tasks || []).length;
+        const badge = document.getElementById("tasks-badge");
+        if (pending) { badge.textContent = pending; badge.classList.remove("hidden"); }
+        else { badge.classList.add("hidden"); }
+    } catch (e) {}
+}
+// Light polling when the tab is visible.
+setInterval(() => { if (document.visibilityState === "visible") pollTaskBadge(); }, 15000);
+
+function shutdownAll() {
+    // Reset checkboxes to safe defaults: only BRIXBY ticked, HA and Ollama unticked.
+    document.getElementById("sd-brixby").checked = true;
+    document.getElementById("sd-ollama").checked = false;
+    document.getElementById("sd-ha").checked = false;
+    document.getElementById("shutdown-modal").classList.remove("hidden");
+}
+
+async function confirmShutdown() {
+    const brixby = document.getElementById("sd-brixby").checked;
+    const ollama = document.getElementById("sd-ollama").checked;
+    const ha     = document.getElementById("sd-ha").checked;
+    if (!brixby && !ollama && !ha) { showToast("Nothing selected.","error"); return; }
+    document.getElementById("shutdown-modal").classList.add("hidden");
+    try {
+        await apiFetch("/api/admin/shutdown", {
+            method: "POST",
+            body: JSON.stringify({ brixby, ollama, homeassistant: ha }),
+        });
+        const parts = [brixby&&"BRIXBY", ollama&&"Ollama", ha&&"Home Assistant"].filter(Boolean);
+        showToast("Stopping: " + parts.join(", ") + "…", "success");
+    } catch (e) { showToast("Shutdown refused: " + e.message, "error"); }
+}
+
+// ===============================================
+// Rules
+// ===============================================
+async function loadRules() {
+    const el = document.getElementById("rules-list");
+    el.innerHTML = `<div class="text-zinc-500">Loading…</div>`;
+    try {
+        const d = await apiFetch("/api/admin/rules/");
+        const rules = d.rules || [];
+        if (!rules.length) { el.innerHTML = `<div class="text-zinc-500 text-sm p-4 bg-zinc-900 border border-zinc-800 rounded-3xl">No rules yet. Click <b>New rule</b> to create one.</div>`; return; }
+        el.innerHTML = rules.map(r => {
+            const actionTags = (r.actions || []).map(a => `<span class="inline-block bg-zinc-800 text-zinc-300 px-2 py-0.5 rounded mono text-xs mr-1">${escapeHtml(a.type)}</span>`).join("");
+            return `<div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 flex justify-between items-start gap-4">
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="font-medium">${escapeHtml(r.name)}</span>
+                        ${r.enabled ? '<span class="text-xs text-emerald-400">● on</span>' : '<span class="text-xs text-zinc-500">○ off</span>'}
+                        ${r.needs_approval ? '<span class="text-xs text-amber-400 ml-2"><i class="fa-brands fa-telegram"></i> needs approval</span>' : ''}
+                    </div>
+                    <div class="text-xs text-zinc-500 mono mb-2">WHEN <b>${escapeHtml((r.trigger||{}).event||"*")}</b> · ${(r.conditions||[]).length} condition(s) · THEN ${actionTags}</div>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick='editRule(${JSON.stringify(JSON.stringify(r))})' class="bg-zinc-800 hover:bg-zinc-700 px-3 py-2 rounded-2xl text-xs"><i class="fas fa-pen"></i></button>
+                    <button onclick="deleteRule('${escapeHtml(r.id)}')" class="bg-red-600 hover:bg-red-700 px-3 py-2 rounded-2xl text-xs"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>`;
+        }).join("");
+    } catch (e) { el.innerHTML = `<div class="text-red-400">Failed to load rules</div>`; }
+}
+function openRuleEditor() {
+    document.getElementById("rule-editor-title").textContent = "New rule";
+    document.getElementById("rule-id").value = "";
+    document.getElementById("rule-name").value = "";
+    document.getElementById("rule-event").value = "new_device_seen";
+    document.getElementById("rule-conditions").value = "[]";
+    document.getElementById("rule-actions").value = JSON.stringify([{"type":"block","target":"${event.ip}"}], null, 2);
+    document.getElementById("rule-enabled").checked = true;
+    document.getElementById("rule-approval").checked = false;
+    document.getElementById("rule-test-result").classList.add("hidden");
+    document.getElementById("rule-editor").classList.remove("hidden");
+}
+function closeRuleEditor() { document.getElementById("rule-editor").classList.add("hidden"); }
+function editRule(ruleJson) {
+    const r = JSON.parse(ruleJson);
+    document.getElementById("rule-editor-title").textContent = "Edit rule";
+    document.getElementById("rule-id").value = r.id || "";
+    document.getElementById("rule-name").value = r.name || "";
+    document.getElementById("rule-event").value = (r.trigger || {}).event || "*";
+    document.getElementById("rule-conditions").value = JSON.stringify(r.conditions || [], null, 2);
+    document.getElementById("rule-actions").value = JSON.stringify(r.actions || [], null, 2);
+    document.getElementById("rule-enabled").checked = !!r.enabled;
+    document.getElementById("rule-approval").checked = !!r.needs_approval;
+    document.getElementById("rule-test-result").classList.add("hidden");
+    document.getElementById("rule-editor").classList.remove("hidden");
+}
+function _collectRule() {
+    let conditions, actions;
+    try { conditions = JSON.parse(document.getElementById("rule-conditions").value || "[]"); }
+    catch (e) { showToast("Conditions must be valid JSON","error"); throw e; }
+    try { actions = JSON.parse(document.getElementById("rule-actions").value || "[]"); }
+    catch (e) { showToast("Actions must be valid JSON","error"); throw e; }
+    const id = document.getElementById("rule-id").value || null;
+    const event = document.getElementById("rule-event").value.trim() || "*";
+    return {
+        id, name: document.getElementById("rule-name").value.trim(),
+        trigger: {event}, conditions, actions,
+        enabled: document.getElementById("rule-enabled").checked,
+        needs_approval: document.getElementById("rule-approval").checked,
+    };
+}
+async function saveRule() {
+    let rule; try { rule = _collectRule(); } catch { return; }
+    if (!rule.name) return showToast("Name required","error");
+    if (!rule.actions.length) return showToast("At least one action required","error");
+    try { await apiFetch("/api/admin/rules/",{method:"POST",body:JSON.stringify(rule)}); showToast("Rule saved","success"); closeRuleEditor(); loadRules(); }
+    catch (e) { showToast("Save failed: "+e.message,"error"); }
+}
+async function deleteRule(id) {
+    if (!confirm("Delete this rule?")) return;
+    try { await apiFetch("/api/admin/rules/"+encodeURIComponent(id),{method:"DELETE"}); showToast("Rule deleted","success"); loadRules(); }
+    catch (e) { showToast("Delete failed","error"); }
+}
+async function testRule() {
+    let rule; try { rule = _collectRule(); } catch { return; }
+    const fake = { ip: "192.168.1.99", mac: "aa:bb:cc:dd:ee:ff" };
+    try {
+        const r = await apiFetch("/api/admin/rules/test",{method:"POST",body:JSON.stringify({rule, event: rule.trigger.event, details: fake})});
+        const pre = document.getElementById("rule-test-result");
+        pre.textContent = JSON.stringify(r, null, 2);
+        pre.classList.remove("hidden");
+    } catch (e) { showToast("Dry-run failed","error"); }
+}
+
+// ===============================================
+// HA device map
+// ===============================================
+async function loadHaMap() {
+    try {
+        const d = await apiFetch("/api/devices/ha-map");
+        const list = document.getElementById("ha-map-list");
+        const entries = Object.entries(d.map || {});
+        if (!entries.length) { list.innerHTML = `<div class="text-xs text-zinc-500">No mappings yet.</div>`; return; }
+        list.innerHTML = entries.map(([id, m]) => `
+            <div class="flex items-center gap-2 bg-zinc-950 border border-zinc-800 rounded-2xl p-3 text-xs mono">
+                <span class="flex-1 truncate"><b class="text-emerald-400">${escapeHtml(id)}</b> → ${escapeHtml(m.entity_id)}</span>
+                <span class="text-zinc-500">block: ${escapeHtml(m.block_action)} · allow: ${escapeHtml(m.allow_action)}</span>
+                <button onclick="deleteHaMap('${escapeHtml(id)}')" class="text-red-400 hover:text-red-300 px-2"><i class="fas fa-trash"></i></button>
+            </div>`).join("");
+    } catch (e) {}
+}
+async function saveHaMap() {
+    const payload = {
+        identifier: document.getElementById("hm-id").value.trim(),
+        entity_id: document.getElementById("hm-entity").value.trim(),
+        block_action: document.getElementById("hm-block").value.trim() || "switch.turn_off",
+        allow_action: document.getElementById("hm-allow").value.trim() || "switch.turn_on",
+    };
+    if (!payload.identifier || !payload.entity_id) return showToast("Device + entity required","error");
+    try {
+        await apiFetch("/api/devices/ha-map",{method:"POST",body:JSON.stringify(payload)});
+        showToast("Mapping saved","success");
+        ["hm-id","hm-entity","hm-block","hm-allow"].forEach(i => document.getElementById(i).value = "");
+        loadHaMap();
+    } catch (e) { showToast("Save failed: "+e.message,"error"); }
+}
+async function deleteHaMap(id) {
+    if (!confirm("Remove mapping for " + id + "?")) return;
+    try { await apiFetch("/api/devices/ha-map/"+encodeURIComponent(id),{method:"DELETE"}); showToast("Mapping removed","success"); loadHaMap(); }
+    catch (e) { showToast("Delete failed","error"); }
+}
+
+// ===============================================
+// Telegram webhook + test
+// ===============================================
+async function testTelegram() {
+    try { const r = await apiFetch("/api/admin/telegram/test",{method:"POST"}); showToast(r.ok?"Test sent":"Failed — check token/chat_id", r.ok?"success":"error"); }
+    catch (e) { showToast("Test failed","error"); }
+}
+async function setTelegramWebhook() {
+    const base_url = document.getElementById("tg-base-url").value.trim();
+    if (!base_url) return showToast("Base URL required","error");
+    try {
+        const r = await apiFetch("/api/admin/telegram/webhook",{method:"POST",body:JSON.stringify({base_url})});
+        if (r.ok) showSecrets([{label:"Telegram webhook URL registered", value: r.webhook_url},{label:"Webhook token (secret path segment)", value: r.webhook_token}]);
+        else showToast("Telegram refused webhook — check bot token","error");
+    } catch (e) { showToast("Set webhook failed: "+e.message,"error"); }
+}
+
+window.onload = boot;
+</script>
+</body>
+</html>

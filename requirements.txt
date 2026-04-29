@@ -1,0 +1,27 @@
+# BRIXBY v3.1 - Home Network AI
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+httpx>=0.27.0
+websockets>=12.0
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+python-multipart>=0.0.12
+python-dotenv>=1.0.1
+PyJWT>=2.9.0
+numpy>=1.26.0
+
+# Storage
+pymongo>=4.6
+
+# Network discovery (optional but recommended)
+python-nmap>=0.7.1
+
+# TTS engines
+pyttsx3>=2.90
+piper-tts>=1.2.0
+# espeak-ng is a system binary — installed via apt/pacman, see install.sh
+
+# STT / wake-word engines (install whichever backend you want to use)
+# vosk>=0.3.45                     # offline STT, small models
+# faster-whisper>=1.0.0            # Whisper-based STT, GPU-optional
+# openwakeword>=0.6.0              # wake-word detection

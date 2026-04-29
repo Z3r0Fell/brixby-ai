@@ -1,0 +1,44 @@
+{
+  "summary": "BRIXBY v3.1 end-to-end test in Emergent cloud preview. Backend pytest: 28 / 29 passed (96.5%). Only failure is /api/ha/webhook/command returning 500 due to a wrong-signature call in the orchestrator (speak_async gets 2 args but only takes 1). Frontend: all v3.1 UI surfaces verified — login works for admin + mod, capability-based nav hiding works (Mod correctly loses Profiles / Settings / Stop-All-Services), Profiles page shows the full 14-capability x 3-profile matrix with admin column locked + admin-only caps disabled for Mod/Limited, Voice page exposes all 3 engines (pyttsx3 131v, espeak-ng 131v, piper 7v) with working Preview/Save, Settings page shows all 8 cards including the new HA Webhook card (live token + YAML snippet + Rotate) and Storage=mongodb. MongoDB store, two-token auth, profile persistence, admin-only cap enforcement, HA webhook token auth, token rotation, voice preview (espeak + piper real WAV), voice config round-trip, events log, and admin-token-survives-restart persistence are all verified green.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/ha/webhook/command", "issue": "500 Internal Server Error — TypeError: speak_async() takes 1 positional argument but 2 were given, at /app/core/orchestrator.py:92 (called as speak_async(response, profile)). Break path: HA webhook command → orchestrator.chat → speak_async. Mitigation: drop the 2nd arg or update speak_async signature to accept profile.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "global", "issues": ["cdn.tailwindcss.com CDN warning in console — fine for local app but worth noting for a production build."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_brixby_v31.py",
+    "/app/test_reports/pytest/v31_results.xml"
+  ],
+  "action_items": [
+    "FIX /app/core/orchestrator.py line 92 — remove the 2nd arg from speak_async(response, profile) OR update voice_engines.speak_async to accept (text, profile=None). This is the only failing test in the whole v3.1 suite.",
+    "(Nice-to-have) Replace the cdn.tailwindcss.com CDN with a build step for production deploys."
+  ],
+  "critical_code_review_comments": [
+    "orchestrator.py line 92 calls speak_async(response, profile) — speak_async signature in /app/services/voice_engines.py only accepts text. This broke the HA webhook command path. Minor contract drift between orchestrator and voice engine.",
+    "/api/devices/scan is GET, but mod uses it via GET in practice. Webhook variant /api/ha/webhook/scan is POST. Inconsistent verbs across scan paths — either unify or document.",
+    "Voice Download button correctly hides when voice is already installed (good UX), but the test report should note this so future agents don't flag it as a missing element.",
+    "Profiles UI correctly greys out admin-only caps (⚡) for Mod & Limited columns AND server forces them false on POST — defense in depth, nice.",
+    "HA webhook token displayed in plain text on Settings — intentional (user needs to paste it into HA secrets.yaml), gated behind admin + configure_integrations. OK.",
+    "Admin token survives backend restart (confirmed by TestPersistence). Mongo-backed store is the load-bearing piece and it works."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_brixby_v31.py (new — 29 test cases covering all v3.1 surfaces)",
+    "/app/test_reports/iteration_2.json (new)",
+    "/app/test_reports/pytest/v31_results.xml (new)"
+  ],
+  "success_rate": {"backend": "96.5% (28/29)", "frontend": "100% (all admin + mod UI flows pass)"},
+  "test_credentials": "Admin: brixby-admin-dev-2026 · Mod: brixby-mod-dev-2026 · HA webhook token: fetch via GET /api/admin/ha/webhook-info (admin only)",
+  "seed_data_creation": "Tests toggle mod.block_devices off then back on via /api/admin/profiles (idempotent). TestTokenRotation rotates mod + webhook tokens and restores mod token to brixby-mod-dev-2026 via /api/admin/config afterwards. TestPersistence restarts backend via supervisorctl. No leaked test data.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Full v3.1 suite lives at /app/backend/tests/test_brixby_v31.py. Run with: REACT_APP_BACKEND_URL=<preview-url> pytest /app/backend/tests/test_brixby_v31.py -v. Gotcha: pytest itself triggers watchfiles in /app/backend → backend auto-reloads mid-test. If you see 'Invalid HTTP request received.' across the board, do sudo supervisorctl restart backend and retry; do NOT treat it as a real bug. The one persistent failure (HA webhook command 500) is a real bug — fix speak_async call in orchestrator.py:92. Voice Download button is hidden when the voice is already installed — that's correct, not a bug. Frontend data-testids confirmed: login-token-input, login-submit-btn, nav-{dashboard,devices,ha,chat,voice,profiles,settings,logs}, signout-btn, shutdown-btn, profiles-save-btn, voice-engine-select, voice-voice-select, voice-preview-btn, voice-download-btn, voice-save-btn, settings-ha-card, settings-ha-webhook-card, settings-telegram-card, rotate-webhook-btn.",
+  "rca of the issue": "RCA (webhook/command 500): /app/api/routes/ha_webhooks.py:78 calls `await chat(req.prompt, profile=req.profile)`. orchestrator.chat() at line 92 then calls `speak_async(response, profile)` — but services/voice_engines.speak_async is defined as `def speak_async(text)`. TypeError. Reproduction: POST /api/ha/webhook/command with valid X-Brixby-Token and body {'prompt':'hello'} → 500. Mitigation: either (a) change call site to `speak_async(response)` — safest, or (b) add optional `profile=None` kwarg to speak_async and actually use it to pick the voice."
+}

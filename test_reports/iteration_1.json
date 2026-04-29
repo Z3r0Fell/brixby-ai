@@ -1,0 +1,37 @@
+{
+  "summary": "First-iteration full-stack test of BRIXBY v3 in the Emergent cloud preview. All 21 backend pytest cases passed (21/21, 100%). Frontend dashboard loads correctly, login with seeded admin token works, all 7 sidebar nav tabs render, 6 settings cards present, Ollama model dropdown visible with expected 'Ollama not reachable' option, no layout leaks across tabs (the !important CSS fix is confirmed working), and Sign Out correctly returns user to the login modal. Ollama offline and iptables/TTS unavailable are expected in this container and are surfaced gracefully without any 500s.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_brixby_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Nice-to-have, not a bug) Add data-testid to the 'Sign Out' and 'Stop All Services' buttons in /app/dashboard/index.html for stronger test selectors (e.g. data-testid='signout-btn').",
+    "(Doc drift only) The review request mentioned nav-rules and nav-events, but the actual sidebar testids are nav-ha and nav-logs. The app is correct; update the review doc/spec to match."
+  ],
+  "critical_code_review_comments": [
+    "admin.py verify_admin: clean Bearer-only auth, no env fallback — good. However, stored admin token is a simple string comparison — consider constant-time compare (hmac.compare_digest) to avoid timing attacks. LOW priority for a LAN app, but worth noting.",
+    "api/main.py lifespan seed function prints the seeded token length in logs — fine. Good that _seed_default_admin_token is idempotent (skips if admin_token already exists).",
+    "devices.py /rename returns 200 even on empty name with {ok:false} instead of 400. Consider returning HTTP 400 for consistency with /chat empty prompt behavior.",
+    "admin.py /shutdown will SIGTERM the backend process itself — in the cloud preview this would crash supervisor. Endpoint is auth-gated so not reachable by accident, but consider a cloud-preview guard (if BRIXBY_DEFAULT_ADMIN_TOKEN set, 403).",
+    "ai.py /chat has no auth gate even though all other mutation endpoints require admin. Intentional per spec (history also no-auth), but worth documenting since it lets anyone on the LAN burn Ollama tokens.",
+    "CORS allow_origins=['*'] is LAN-permissive; acceptable for this use case but callers should be aware."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_brixby_api.py (new)",
+    "/app/test_reports/iteration_1.json (new)",
+    "/app/test_reports/pytest/pytest_results.xml (new)"
+  ],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "100% (all tested flows pass)"},
+  "test_credentials": "Admin bearer token: brixby-admin-dev-2026 (from /app/memory/test_credentials.md, seeded via BRIXBY_DEFAULT_ADMIN_TOKEN env)",
+  "seed_data_creation": "Pytest creates TEST_-prefixed device block/allow/rename entries in /app/.brixby_data/memory.json. Rename persists '192.168.1.77' -> 'TEST_DeviceName' in custom_names. Safe to delete or leave; does not interfere with user data.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend entry point is /app/backend/server.py (wrapper that sys.path-prepends /app and imports api.main:app). Frontend is an Express static server (/app/frontend/server.js) serving /app/dashboard/index.html — a single-file HTML/Tailwind dashboard. Ollama/iptables/TTS are intentionally unavailable in the cloud container; do NOT flag ollama_connected=false, iptables errors, or pyttsx3 missing as bugs. Seeded admin token is brixby-admin-dev-2026. Real sidebar testids: nav-dashboard, nav-devices, nav-ha, nav-chat, nav-voice, nav-settings, nav-logs (NOT nav-rules/nav-events as the review doc said). Sign Out button currently has no data-testid — use get_by_text('Sign Out').",
+  "rca of the issue": "N/A — first iteration, no bugs discovered. Everything the user asked to test is green."
+}

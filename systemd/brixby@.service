@@ -1,0 +1,34 @@
+[Unit]
+Description=BRIXBY v3 — Local Home Network AI
+Documentation=https://github.com/kairos-brixby/brixby
+After=network-online.target mongod.service docker.service
+Wants=network-online.target
+# Debian/Fedora installer leaves Requires=mongod.service.
+# Arch installer rewrites this line to Requires=docker.service (see install.sh).
+Requires=mongod.service
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+WorkingDirectory=%h/.local/share/brixby
+EnvironmentFile=%h/.local/share/brixby/.env
+
+# Preflight — waits up to 60s for MongoDB to accept connections.  Uses
+# pymongo from the venv so no mongosh CLI is needed (matters on Arch/Docker).
+ExecStartPre=%h/.local/share/brixby/venv/bin/python %h/.local/share/brixby/scripts/wait_for_mongo.py
+
+ExecStart=%h/.local/share/brixby/venv/bin/uvicorn api.main:app \
+    --host 0.0.0.0 --port 8000
+
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+# Hardening — BRIXBY shells out via sudo, so NoNewPrivileges stays off.
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%h/.local/share/brixby
+
+[Install]
+WantedBy=default.target

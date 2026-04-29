@@ -1,0 +1,8 @@
+# This directory is legacy scaffolding. The live application lives in api/ and
+# core/. Install from the root requirements.txt instead:
+#
+#   pip install -r requirements.txt
+#
+# Keeping this file as a redirect so old tooling doesn't silently install an
+# incompatible environment.
+-r ../requirements.txt

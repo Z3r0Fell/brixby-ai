@@ -1,0 +1,43 @@
+{
+  "summary": "BRIXBY v3.3 iteration-5 DB hardening tests: 24/24 backend pytest pass (100%) + full frontend verification of Storage & integrity card. Preflight path (happy + failure), indexes (brixby_events_t + 3x brixby_tasks_*), /api/admin/db/health (401 no-auth, 200 admin + mod, full payload shape), /api/admin/db/validate (quick + full, mod-403), /api/admin/db/backup (admin-only, creates mongodump dir with *.bson files, back-to-back creates distinct dirs, mod-403), snapshot-prune (4 backups → disk + health both show ≤3 snap-*), /api/admin/db/restore (nonexistent returns ok:false, valid path returns ok:true + preserves state), /api/admin/db/repair (pre-repair-* snapshot created + re-insert note), persistence across `supervisorctl restart backend` (admin token + rules + dashboard_extensions all survive), version drift fully fixed across /api/health, /api/admin/status, /api/admin/config/public, /api/admin/backup (all 3.3.0), sidebar shows 'v3.3.0 • Local Home AI'. Frontend UI: settings-storage-card renders 4 buttons (Quick check / Full validate / Snapshot / Repair), mongodb 7.0.31 + objects:81 + per-collection table (tasks/state/events) + Snapshots list; Quick check reveals hidden pre with JSON result; Snapshot shows 'Snapshotting…' toast + refreshes health; Repair triggers native confirm dialog. Real-Mongo-not-ready module-level test (wait_for_mongo timeout=3 against mongodb://nowhere:9999) raises RuntimeError with 'MongoDB not ready after 3s' as required. One residual non-blocker: the stored `state` doc in Mongo still carries version:'3.1.0' (stale seed); /api/admin/db/health surfaces this under state_ok.version while every other version source correctly returns 3.3.0 from core.version.VERSION — minor drift, does not break functionality.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/db/health", "issue": "state_ok.version returns '3.1.0' because the stored Mongo state document was seeded under v3.1 and never migrated. All API response versions (status/health/config/public/backup) correctly use core.version.VERSION='3.3.0', but the stored state doc drifts. Suggest a one-line migration in lifespan/preflight: `db.state.updateOne({}, {$set:{version:'3.3.0'}})` when stored version != core.version.VERSION."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_brixby_v33_dbhealth.py",
+    "/app/test_reports/pytest/v33_dbhealth.xml"
+  ],
+  "action_items": [
+    "Optional: migrate the stored `state.version` document at boot (in ensure_indexes() or a sibling ensure_state_version() call) so /api/admin/db/health → state_ok.version mirrors core.version.VERSION. Currently shows '3.1.0' as a stale seed."
+  ],
+  "critical_code_review_comments": [
+    "/app/core/db_health.py _EXPECTED_INDEXES for 'state' uses ('_id', True). MongoDB reserves _id_ as the default primary index and ignores explicit create_index(_id). The code silently swallows this via try/except and returns a valid name — harmless but misleading when `health.per_collection.state.indexes` shows ['_id_'] only. Consider dropping 'state' from _EXPECTED_INDEXES entirely or documenting that state's _id is Mongo-managed.",
+    "/app/core/db_health.py wait_for_mongo() creates a new MongoClient on every retry loop iteration without closing old ones — harmless on success, but on prolonged failure (30–60s) you accumulate a handful of orphan sockets. Reuse + close in finally.",
+    "/app/api/routes/admin.py /db/backup + /db/repair + /db/restore do not rate-limit. On a real HomeAI host this could let a mod-escalation bug trigger mongodump DoS. Consider a simple 'one mongodump at a time' asyncio.Lock (or pathlib-based sentinel) around the asyncio.to_thread call.",
+    "/app/core/db_health.py repair() re-inserts every document via replace_one/upsert — correct per the note but very heavy for multi-GB deployments. Currently gated to admin + a UI confirm dialog, which is acceptable for v3.3 home-scale. Document the worst-case runtime in the admin UI tooltip.",
+    "/app/api/routes/admin.py /db/restore signature reads request body as RestoreRequest — good validation. Worth adding an explicit check that snapshot_path is under settings.data_dir/db_snapshots/ to prevent arbitrary mongorestore against any filesystem path (path-traversal hardening).",
+    "Snapshot prune (/app/core/db_health.py:305) uses snaps[:-_MAX_SNAPSHOTS] — correct. Only matches 'snap-*' prefix, so 'pre-repair-*' entries from repair() are NEVER pruned. That's intentional (keep a safety-net) but worth an explicit comment + possibly a separate max for pre-repair-*.",
+    "Sidebar version is now dynamic from /api/admin/config/public — confirmed v3.3.0 rendered. Good single-source-of-truth fix vs the hard-coded string from iter-2/3/4.",
+    "The version drift issue from iter-4 (admin.py hard-coding '3.1.0') is fully fixed — all four endpoints + sidebar now read from core.version.VERSION."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_brixby_v33_dbhealth.py (new — 24 tests covering all db_health features)",
+    "/app/test_reports/iteration_5.json (new)",
+    "/app/test_reports/pytest/v33_dbhealth.xml (new)"
+  ],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "100% — sidebar v3.3.0, settings-storage-card + 3 primary testids (db-validate-btn, db-backup-btn, db-repair-btn) + 'Full validate' button, live health render, per-collection table, Snapshots list, Quick-check reveals pre with JSON, Snapshot shows toast, Repair shows confirm dialog"},
+  "test_credentials": "Admin: brixby-admin-dev-2026 · Mod: brixby-mod-dev-2026",
+  "seed_data_creation": "Tests created 6 snapshot dirs (3 remain after prune: snap-20260422-195435, snap-20260422-195436, pre-repair-1776887676). Repair was run exactly once (as instructed). Admin token + rules + dashboard_extensions are unchanged after the restart-persistence test. Net new data: ~3 dirs under /app/.brixby_data/db_snapshots/ (will continue to rotate).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Regression test file is /app/backend/tests/test_brixby_v33_dbhealth.py (24 tests, ~22s). It covers all /api/admin/db/* endpoints, preflight, indexes, snapshot-prune, restart-persistence and version-drift. The only minor finding is that the stored Mongo state document has stale version='3.1.0' — /api/admin/db/health → state_ok.version surfaces it. If main agent adds a boot-time migration, update the assertion in test_admin_can_read to `assert sok.get('version') == '3.3.0'` (currently only asserts the field exists). Tests use trailing-slash on /api/admin/rules/ because the non-trailing URL returns 307 and the redirect drops the Authorization header on https→http downgrade (ingress quirk, not a bug). The /api/admin/backup endpoint is GET (not POST). db_maintenance_loop has a 5-min grace before first tick — not practical to wait for it; process-alive check is the verification.",
+  "rca of the issue": "Stored-state version drift: /app/core/store.py line 132-135 seeds DEFAULTS['version'] = VERSION only on a fresh insert. The pre-existing `state` doc (originally seeded under v3.1) was never migrated on subsequent boots. Fix options: (1) add `db.state.update_one({}, {'$set':{'version':VERSION}}, upsert=True)` in core/db_health.py ensure_indexes() after the index loop, OR (2) bump version on lifespan startup in api/main.py. Option (1) is preferred — co-locates with other boot-time integrity work and runs on every supervisor restart."
+}

@@ -1,0 +1,47 @@
+{
+  "summary": "BRIXBY v3.3 backend pytest 27/28 (96.4%); frontend new surfaces (Tasks page + Dashboard 'AI Additions' section + Chat history reload) all render and wire to the new APIs. The full agentic task pipeline is green: chat persistence + clear, chat-driven dashboard add/clear, chat-driven shell install (queued+approved), HA intent (no-crash on offline HA), capability gating (mod cannot install / cannot create shell / cannot mutate dashboard exts / cannot escalate profile to admin), task CRUD + approve/deny/cancel, denylist+allowlist refusals at execution, log tail since-filter, Telegram t:/n: callback prefix approves the task end-to-end, persistence across `supervisorctl restart backend` (extension + task both survive), and HA discovery loop doesn't crash the backend over 60s+. The single failure is a version-string drift: GET /api/admin/status hardcodes '3.1.0' (admin.py:186) while store.py defaults to '3.3.0' — the review requires 3.3.0.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/status", "issue": "Returns version='3.1.0' but spec requires '3.3.0'. Hardcoded at /app/api/routes/admin.py:186 (and a stale '3.1' at line 391). Bump to '3.3.0' or read from core.store.DEFAULTS['version']."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Sidebar", "issues": ["Version string still reads 'v3.2 • Local Home AI' — should be v3.3 to match the release. Was 'v3.1' in iteration 2 and 'v3.2' in iteration 3 — same drift each release."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_brixby_v33.py",
+    "/app/test_reports/pytest/v33_results.xml"
+  ],
+  "action_items": [
+    "Fix version drift in /app/api/routes/admin.py — line 186 hardcodes 'version': '3.1.0' (and line 391 has '3.1'). Replace with '3.3.0' or pull from core.store DEFAULTS so this stops drifting every release.",
+    "Bump sidebar version string in /app/dashboard/index.html from 'v3.2' to 'v3.3'."
+  ],
+  "critical_code_review_comments": [
+    "/app/core/tasks.py _run_shell auto-prepends 'sudo -n ' if the user didn't include sudo — convenient but means even apparently-harmless commands run with full root. Combined with the allowlist this is OK, but consider logging the final cmd_str (already done) and adding an explicit 'requires_sudo' flag on the task so the UI can show the elevated indicator.",
+    "/app/core/tasks.py _save() writes to Mongo via replace_one — good. JSON-fallback path uses 's[\"_tasks\"]' but list_tasks/_load_one read from 'load().get(\"_tasks\")' — keys match, but consider renaming away from the underscore-prefixed key for parity with 'dashboard_extensions'.",
+    "/app/core/orchestrator.py _detect_dashboard_intent regex matches 'remove the card', 'delete all widgets' → fires clear() — that is broader than just 'remove all AI cards'. Acceptable for v3.3 but document the wide net or prompt user to confirm.",
+    "/app/api/routes/tasks.py /shell endpoint is verify_admin-only (good); the shell denylist/allowlist is enforced at execution-time, not at creation-time — so the task is created and shows in the queue, then fails on approve. Could fail-fast at creation for better UX.",
+    "/app/api/routes/telegram_webhook.py uses hmac.compare_digest on the path token — correct constant-time check.",
+    "/app/api/routes/ai.py /chat respects caller_profile and downgrades any attempted profile escalation — verified: mod requesting profile='admin' returns profile='mod'.",
+    "GET /api/tasks/dashboard/extensions has no auth gate beyond current_profile (any authed user) — fine because it's read-only and the data is non-sensitive; mod is correctly blocked from POST/DELETE.",
+    "/app/api/routes/admin.py hardcodes a stale version string in two places — this regressed in iter 2 and 3 too. Single source of truth (core/store.py DEFAULTS['version']) would prevent recurrence.",
+    "/app/core/tasks.py shell allowlist check is case-folded — good. denylist is checked before allowlist — correct order."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_brixby_v33.py (new — 28 tests covering every v3.3 feature)",
+    "/app/test_reports/iteration_4.json (new)",
+    "/app/test_reports/pytest/v33_results.xml (new)"
+  ],
+  "success_rate": {"backend": "96.4% (27/28) — only failure is the version-string drift bug", "frontend": "100% — Tasks page renders all historical tasks with status badges, Dashboard 'AI Additions' section is present with empty-state CTA, Chat page loads history on open, sidebar nav contains the new Tasks link"},
+  "test_credentials": "Admin: brixby-admin-dev-2026 · Mod: brixby-mod-dev-2026 · Telegram webhook token: read from mongosh (test code does this directly via pymongo)",
+  "seed_data_creation": "TestChatIntents adds & then clears one 'Internet Speed' card via chat (clean). TestDashboardExtensions adds a 'Movie Mode' button then deletes it (clean). All shell/install tests cancel or run-to-completion their tasks. Persistence smoke-test creates a 'PERSIST_TEST' card + one shell task, verifies survival across restart, then deletes both. Net leftover: ~12-15 historical task records in Mongo from this run + iter-3 (succeeded/failed/cancelled) — main agent may keep them as the Tasks page UI sample data, or `mongosh brixby --eval 'db.tasks.deleteMany({})'` to clear.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run /app/backend/tests/test_brixby_v33.py — 28 tests, ~60s, only TestStatusAndDiscovery::test_admin_status_alive will pass after the version bump. New data-testids the dashboard exposes and that future iterations should preserve: nav-tasks, task-badge (sidebar awaiting count), and the existing v3.2 set. The Tasks page renders task rows with monospace command/args bodies and a colored status pill (succeeded/failed/cancelled/awaiting_approval/running/pending). Chat page now calls GET /api/ai/history on open and DELETE /api/ai/history when the user clicks the clear-history control. Dashboard renders dashboard_extensions in an 'AI Additions' section with an empty-state CTA pointing to the Chat page. The Telegram callback dispatcher is at /api/routes/telegram_webhook.py — t:<id>/n:<id> for tasks, a:<id>/d:<id> for rules; both share the same path-token hmac check.",
+  "rca of the issue": "Version drift bug RCA: /app/api/routes/admin.py @router.get('/status') returns a hand-written dict that hardcodes 'version': '3.1.0' (line 186) and a separate '/health' endpoint (line 391) hardcodes 'version': '3.1'. Meanwhile /app/core/store.py DEFAULTS['version'] = '3.3.0' (line 134). The two values are not reconciled at startup — store DEFAULTS only seed an empty Mongo state document, they do not patch the response payload. Fix: change admin.py:186 to read mem.get('version') or core.store.DEFAULTS['version']; same for line 391. This bug regressed in iter-2 (v3.1 vs source 3.2) and iter-3 (v3.2 vs source 3.3) — establishing a single source of truth eliminates the recurring drift."
+}
