@@ -234,33 +234,25 @@ profiles = {
 | Camera detection | ✅ Working | DeepCamera integration |
 | MongoDB backend | ✅ Optional | Falls back to JSON seamlessly |
 
-## Next Steps (JARVIS Roadmap)
+## Next Steps 
 
-### Short Term (from isair/jarvis)
+### Short Term 
 - [ ] Add MCP server for GitHub, Gmail, Calendar
 - [ ] Implement semantic memory with FAISS/Qdrant
 - [ ] Add gesture control (from rishaadj/JARVIS)
 - [ ] Complete Alexa OAuth flow
 
-### Medium Term (from DawoodTouseef/jarvis-server)
+### Medium Term 
 - [ ] Multi-room voice satellites
 - [ ] Web-based knowledge management
 - [ ] Prometheus metrics + Grafana dashboard
 - [ ] Cloud sync for memory graph
 
-### Long Term (from maxthomas95/homelab-jarvis)
+### Long Term 
 - [ ] Local LLM fallback (Ollama → Mistral → Phi)
 - [ ] AI-driven voice scheduling
 - [ ] Dynamic memory graph viewer
 - [ ] Custom hardware voice nodes (Raspberry Pi)
-
-## Credits (JARVIS Ecosystem)
-
-- **isair/jarvis** — MCP integration, privacy-first design, unlimited memory
-- **rishaadj/JARVIS** — Autonomous core, planner/executor agents, self-evolving skills
-- **DawoodTouseef/jarvis-server** — Home Assistant full API, multi-user roles
-- **maxthomas95/homelab-jarvis** — Voice-first design, wit/sarcasm personality
-- **vannu07/jarvis** — Face recognition, WhatsApp integration
 
 ## License
 
