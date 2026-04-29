@@ -1,23 +1,18 @@
 # BRIXBY v3 — Local Home Network AI (JARVIS-Inspired)
 
 A fully working, local-first home automation AI built with FastAPI + Ollama.
-Inspired by JARVIS projects on GitHub (isair/jarvis, rishaadj/JARVIS, DawoodTouseef/jarvis-server).
 
-## What's New in v3 (Incorporating JARVIS Best Practices)
+## What's New in v3
 
-### From isair/jarvis (136 stars)
+### 
 - **MCP Integration Ready** — Connect to thousands of tools (Home Assistant, GitHub, Notion, Slack)
 - **Unlimited Memory** — Vector-backed semantic search via FAISS/Qdrant (planned)
 - **Multi-Provider AI** — Switch between Ollama, OpenAI, Anthropic via Neural Switchboard
 - **Privacy-First** — 100% local, no cloud subscriptions
-
-### From rishaadj/JARVIS (Autonomous Multi-Agent)
 - **Autonomous Core** — Plan → Execute → Evaluate → Remember loop
 - **Planner/Executor Agents** — Breaks goals into steps, executes skills
 - **Self-Evolving Skills** — Drop Python files in `skills/` folder, auto-discovered
 - **Vision Awareness** — Screen observation for context-aware responses
-
-### From DawoodTouseef/jarvis-server
 - **Home Assistant Full API** — Entity registry, device control, event tracking
 - **Real-time State Management** — WebSocket + REST dual transport
 - **Multi-User Support** — Admin, Moderator, Limited roles with capability matrix
